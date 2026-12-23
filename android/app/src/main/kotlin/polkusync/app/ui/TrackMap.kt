@@ -32,8 +32,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import polkusync.app.App
-import polkusync.app.MapStyle
+import polkusync.app.MapFeature
+import polkusync.app.MapLook
+import polkusync.app.MapOverlay
 import polkusync.app.TileKey
+import polkusync.app.TileSource
+import polkusync.app.TileStore
 import polkusync.core.Metric
 import polkusync.core.Session
 import kotlin.math.PI
@@ -146,15 +150,16 @@ fun TrackMap(
     session: Session,
     track: Projected,
     camera: MapCamera,
-    style: MapStyle,
+    look: MapLook,
     coloring: TrackColoring?,
     cursorMs: Long?,
     /** Zeitbereich, den das Diagramm gerade zeigt; der Rest der Spur tritt zurück. */
     focus: LongRange?,
     onPick: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    kmMarks: Boolean = false,
 ) {
+    val style = look.style
+    val kmMarks = look.shows(MapFeature.KM)
     val marks = remember(session, kmMarks) { if (kmMarks) kilometerMarks(session) else emptyList() }
     val tiles = App.instance.tiles
     val generation by tiles.generation.collectAsState()
@@ -204,7 +209,7 @@ fun TrackMap(
         val left = camera.centerX * scale - size.width / 2
         val top = camera.centerY * scale - size.height / 2
         drawRect(ground)
-        if (style.url != null) drawTiles(tiles, style, camera.zoom, scale, left, top)
+        drawMap(tiles, look, camera.zoom, scale, left, top)
 
         fun sx(i: Int) = (track.x[i] * scale - left).toFloat()
         fun sy(i: Int) = (track.y[i] * scale - top).toFloat()
@@ -216,8 +221,10 @@ fun TrackMap(
         val lineStyle = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val casingStyle = Stroke(width + 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
+        val showTrack = look.shows(MapFeature.TRACK)
+
         // Verbindung über eine Pause hinweg: dünn und grau, damit man sieht, dass dort nichts aufgezeichnet ist.
-        for (s in 1 until starts.size) {
+        if (showTrack) for (s in 1 until starts.size) {
             val i = starts[s]
             drawLine(NO_VALUE, Offset(sx(i - 1), sy(i - 1)), Offset(sx(i), sy(i)), strokeWidth = 1.5.dp.toPx())
         }
@@ -249,14 +256,14 @@ fun TrackMap(
             lastX = x
             lastY = y
         }
-        drawPath(whole, casing, style = casingStyle)
+        if (showTrack) drawPath(whole, casing, style = casingStyle)
 
         var run = Path()
         var runColor = colorOf(0)
         var open = false
         lastX = Float.NaN
         lastY = Float.NaN
-        for (i in 0 until n) {
+        if (showTrack) for (i in 0 until n) {
             val x = sx(i)
             val y = sy(i)
             val color = colorOf(i)
@@ -281,7 +288,7 @@ fun TrackMap(
         if (open) drawPath(run, runColor, style = lineStyle)
 
         // Weit hineingezoomt: jeder einzelne Fix als Punkt.
-        if (camera.zoom >= 17.5) {
+        if (look.shows(MapFeature.POINTS) && camera.zoom >= 17.5) {
             val r = 2.5.dp.toPx()
             for (i in 0 until n) {
                 val x = sx(i)
@@ -293,11 +300,13 @@ fun TrackMap(
         }
 
         // Start: heller Ring. Ziel: gefüllter Punkt.
-        val marker = 6.dp.toPx()
-        drawCircle(ink, marker + 2.dp.toPx(), Offset(sx(0), sy(0)))
-        drawCircle(casing, marker - 1.dp.toPx(), Offset(sx(0), sy(0)))
-        drawCircle(casing, marker + 2.dp.toPx(), Offset(sx(n - 1), sy(n - 1)))
-        drawCircle(ink, marker, Offset(sx(n - 1), sy(n - 1)))
+        if (look.shows(MapFeature.ENDS)) {
+            val marker = 6.dp.toPx()
+            drawCircle(ink, marker + 2.dp.toPx(), Offset(sx(0), sy(0)))
+            drawCircle(casing, marker - 1.dp.toPx(), Offset(sx(0), sy(0)))
+            drawCircle(casing, marker + 2.dp.toPx(), Offset(sx(n - 1), sy(n - 1)))
+            drawCircle(ink, marker, Offset(sx(n - 1), sy(n - 1)))
+        }
 
         // Kilometermarken; zu dicht beieinander liegende werden ausgelassen.
         if (marks.isNotEmpty()) {
@@ -327,14 +336,49 @@ fun TrackMap(
             }
         }
 
-        drawScaleBar(measurer, latitude(camera.centerY), scale, ink, casing)
+        if (look.shows(MapFeature.SCALE)) drawScaleBar(measurer, latitude(camera.centerY), scale, ink, casing)
     }
 }
 
-private fun DrawScope.drawTiles(tiles: polkusync.app.TileStore, style: MapStyle, zoom: Double, scale: Double, left: Double, top: Double) {
-    // Kacheln sind für 160 dpi gezeichnet; auf dichten Bildschirmen etwas vergrößern, damit Beschriftungen lesbar bleiben.
+/**
+ * Die Kachelstufe für einen Kamerazoom. Kacheln sind für 160 dpi gezeichnet; auf dichten
+ * Bildschirmen werden sie vergrößert, damit Beschriftungen lesbar bleiben. Der Detailgrad
+ * verschiebt die Stufe: +1 nimmt die nächstfeinere Karte (viermal so viele Kacheln, halb
+ * so große Schrift), -1 die nächstgröbere.
+ */
+fun tileLevel(zoom: Double, density: Float, detail: Int, maxZoom: Int): Int {
     val enlarge = max(1.0, density * 0.62)
-    val z = (zoom - log2(enlarge)).roundToInt().coerceIn(0, style.maxZoom)
+    return (zoom - log2(enlarge) + detail).roundToInt().coerceIn(0, maxZoom)
+}
+
+/**
+ * Zeichnet Grundkarte und Überlagerungen und meldet dem Speicher, was noch fehlt.
+ * Der Detailgrad über der Regel gilt nur für die Grundkarte: Die Routen-Ebenen bleiben auf der
+ * Regelstufe, damit ihre Zeichen lesbar bleiben und ihr Server nicht die vierfache Last bekommt.
+ */
+private fun DrawScope.drawMap(tiles: TileStore, look: MapLook, zoom: Double, scale: Double, left: Double, top: Double) {
+    val missing = ArrayList<TileKey>()
+    var visible = 0
+    for (source in look.sources) {
+        val detail = if (source is MapOverlay) min(look.detail, 0) else look.detail
+        var level = tileLevel(zoom, density, detail, source.maxZoom)
+        // Passen so viele Kacheln nicht in den Speicher, eine Stufe gröber: lieber unscharf als endloses Nachladen.
+        val room = max(TileStore.MAX_VISIBLE - visible, 24)
+        while (level > 0 && tilesOnScreen(level, scale) > room) level--
+        visible += drawTiles(tiles, source, level, scale, left, top, missing)
+    }
+    tiles.want(missing, visible)
+}
+
+private fun DrawScope.tilesOnScreen(level: Int, scale: Double): Int {
+    val tileSize = scale / (1 shl level)
+    return (floor(size.width / tileSize).toInt() + 2) * (floor(size.height / tileSize).toInt() + 2)
+}
+
+/** Zeichnet die Kacheln einer Quelle, hängt die fehlenden an (nächste zur Bildmitte zuerst) und gibt zurück, wie viele zu sehen sind. */
+private fun DrawScope.drawTiles(
+    tiles: TileStore, source: TileSource, z: Int, scale: Double, left: Double, top: Double, missing: MutableList<TileKey>,
+): Int {
     val count = 1 shl z
     val tileSize = scale / count
     val x0 = floor(left / tileSize).toInt().coerceIn(0, count - 1)
@@ -346,7 +390,7 @@ private fun DrawScope.drawTiles(tiles: polkusync.app.TileStore, style: MapStyle,
     val wanted = ArrayList<TileKey>()
     for (ty in y0..y1) {
         for (tx in x0..x1) {
-            val key = TileKey(style, z, tx, ty)
+            val key = TileKey(source, z, tx, ty)
             val l = (tx * tileSize - left).roundToInt()
             val t = (ty * tileSize - top).roundToInt()
             val r = ((tx + 1) * tileSize - left).roundToInt()
@@ -363,7 +407,7 @@ private fun DrawScope.drawTiles(tiles: polkusync.app.TileStore, style: MapStyle,
             // Solange die Kachel fehlt: den passenden Ausschnitt einer gröberen zeigen, falls eine da ist.
             for (up in 1..5) {
                 if (z - up < 0) break
-                val parent = tiles.cached(TileKey(style, z - up, tx shr up, ty shr up)) ?: continue
+                val parent = tiles.cached(TileKey(source, z - up, tx shr up, ty shr up)) ?: continue
                 val parts = 1 shl up
                 val w = parent.width / parts
                 val h = parent.height / parts
@@ -378,7 +422,8 @@ private fun DrawScope.drawTiles(tiles: polkusync.app.TileStore, style: MapStyle,
         }
     }
     wanted.sortBy { abs(it.x + 0.5 - centerTileX) + abs(it.y + 0.5 - centerTileY) }
-    tiles.want(wanted)
+    missing.addAll(wanted)
+    return (x1 - x0 + 1) * (y1 - y0 + 1)
 }
 
 private fun DrawScope.drawScaleBar(measurer: TextMeasurer, latitude: Double, scale: Double, ink: Color, casing: Color) {
@@ -427,7 +472,8 @@ class TourLine(val track: Projected, val segmentStarts: IntArray, val color: Col
 
 /** Karte mit mehreren Spuren: jede in ihrer Farbe, am Anfang jeder Spur ihre Nummer. */
 @Composable
-fun TourMap(lines: List<TourLine>, camera: MapCamera, style: MapStyle, modifier: Modifier = Modifier) {
+fun TourMap(lines: List<TourLine>, camera: MapCamera, look: MapLook, modifier: Modifier = Modifier) {
+    val style = look.style
     val tiles = App.instance.tiles
     val generation by tiles.generation.collectAsState()
     val viz = LocalViz.current
@@ -461,12 +507,12 @@ fun TourMap(lines: List<TourLine>, camera: MapCamera, style: MapStyle, modifier:
         val left = camera.centerX * scale - size.width / 2
         val top = camera.centerY * scale - size.height / 2
         drawRect(ground)
-        if (style.url != null) drawTiles(tiles, style, camera.zoom, scale, left, top)
+        drawMap(tiles, look, camera.zoom, scale, left, top)
 
         val width = 4.dp.toPx()
         val lineStyle = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val casingStyle = Stroke(width + 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        for (line in drawn) {
+        if (look.shows(MapFeature.TRACK)) for (line in drawn) {
             val n = line.track.x.size
             val starts = BooleanArray(n).also { for (s in line.segmentStarts) if (s < n) it[s] = true }
             val path = Path()
@@ -489,7 +535,8 @@ fun TourMap(lines: List<TourLine>, camera: MapCamera, style: MapStyle, modifier:
             drawPath(path, line.color, style = lineStyle)
         }
         // Das Ziel der letzten Etappe zuerst, die Nummern zuletzt: so überdeckt nichts eine Nummer.
-        drawn.lastOrNull()?.let { line ->
+        val ends = look.shows(MapFeature.ENDS)
+        if (ends) drawn.lastOrNull()?.let { line ->
             val n = line.track.x.size
             val at = Offset((line.track.x[n - 1] * scale - left).toFloat(), (line.track.y[n - 1] * scale - top).toFloat())
             drawCircle(casing, 8.dp.toPx(), at)
@@ -497,7 +544,7 @@ fun TourMap(lines: List<TourLine>, camera: MapCamera, style: MapStyle, modifier:
         }
         val labelStyle = TextStyle(fontSize = 11.sp, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         val placed = ArrayList<Offset>()
-        for (line in drawn) {
+        if (ends) for (line in drawn) {
             var at = Offset((line.track.x[0] * scale - left).toFloat(), (line.track.y[0] * scale - top).toFloat())
             val text = measurer.measure(line.label, labelStyle)
             val r = max(10.dp.toPx(), text.size.width / 2f + 4.dp.toPx())
@@ -508,6 +555,6 @@ fun TourMap(lines: List<TourLine>, camera: MapCamera, style: MapStyle, modifier:
             drawCircle(line.color, r, at)
             drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f))
         }
-        drawScaleBar(measurer, latitude(camera.centerY), scale, ink, casing)
+        if (look.shows(MapFeature.SCALE)) drawScaleBar(measurer, latitude(camera.centerY), scale, ink, casing)
     }
 }

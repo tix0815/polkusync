@@ -31,6 +31,11 @@ owner and is used here only to say which watch this works with.
 - Overview with filters and a calendar; detail view with map, charts for
   every recorded metric on a shared cursor, all statistics, GPS quality and
   the raw values.
+- Map layers behind the layers button on every map: three base maps
+  (OpenStreetMap, OpenTopoMap, CyclOSM) or none, route overlays for hiking,
+  cycling and mountain biking, a slider for the level of detail (which tile
+  level is shown at a given scale), and switches for what the app draws
+  itself (track, start and finish, kilometre marks, single fixes, scale bar).
 - Export as GPX, KML, KMZ, GeoJSON, TCX, CSV, JSON or FIT: a section only,
   a privacy zone around start and finish, simplification (Douglas-Peucker),
   markers (start, finish, kilometres, highest point, pauses).
@@ -47,7 +52,11 @@ owner and is used here only to say which watch this works with.
 
 The app goes online for two things only, both optional:
 
-- map tiles from OpenStreetMap (cached on the device);
+- map tiles (cached on the device for 30 days, only for the area on screen,
+  two requests at a time): the base maps from tile.openstreetmap.org,
+  tile.opentopomap.org or tile-cyclosm.openstreetmap.fr, and, only if you
+  switch them on, the route overlays from tile.waymarkedtrails.org. Each
+  operator sees which map sections are loaded. "No map" loads nothing;
 - place names for start and finish, by reverse geocoding with Nominatim. This
   sends the two coordinates, rounded to about 10 m, once per place. If a
   workout starts at home, that is where you live. The public server has a
@@ -57,7 +66,7 @@ The app goes online for two things only, both optional:
 
 ### Status
 
-Version 0.2. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
+Version 0.3. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
 (Android 17), including in the background with the screen locked; the files
 written on the phone are byte-identical to those of the Mac tool. Most of the
 interface has so far only been checked in the emulator, and none of the

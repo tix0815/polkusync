@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,7 +71,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import polkusync.app.App
-import polkusync.app.MapStyle
+import polkusync.app.MapFeature
 import polkusync.core.CoordinateFormat
 import polkusync.core.Metric
 import polkusync.core.Session
@@ -117,7 +118,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val viz = LocalViz.current
-    val style by app.settings.mapStyle.collectAsState()
+    val look by app.settings.mapLook.collectAsState()
     val start = local(session.startMs, session.utcOffsetMin)
     val hasTrack = session.fixes.size >= 2
 
@@ -154,7 +155,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
         colorByName?.let { trackColoring(session, Metric.valueOf(it), viz.ramp.size) }
     }
     var mapFraction by rememberSaveable { mutableFloatStateOf(0.42f) }
-    var kmMarks by rememberSaveable { mutableStateOf(false) }
+    var showLayers by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var editNames by remember { mutableStateOf(false) }
     val names = rememberNames(session.id)
@@ -200,27 +201,19 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
                 if (hasTrack) {
                     Box(Modifier.fillMaxWidth().height(totalHeight * mapFraction)) {
                         TrackMap(
-                            session = session, track = track, camera = camera, style = style, coloring = coloring,
+                            session = session, track = track, camera = camera, look = look, coloring = coloring,
                             cursorMs = cursorMs, focus = if (zoomed) rangeFrom..rangeTo else null,
-                            onPick = { cursorMs = it }, modifier = Modifier.fillMaxSize(), kmMarks = kmMarks,
+                            onPick = { cursorMs = it }, modifier = Modifier.fillMaxSize(),
                         )
                         MapControls(
-                            style = style, available = available, colorBy = colorByName?.let { Metric.valueOf(it) },
                             expanded = mapFraction > 0.6f,
-                            kmMarks = kmMarks, onKmMarks = { kmMarks = it },
-                            onStyle = { app.settings.setMapStyle(it) },
-                            onColorBy = { colorByName = it?.name },
+                            onLayers = { showLayers = true },
                             onFit = { camera.fitted = false; camera.zoom += 0.0001 },
                             onExpand = { mapFraction = if (mapFraction > 0.6f) 0.42f else 0.86f },
                             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                         )
                         coloring?.let { ColorLegend(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
-                        if (style.attribution.isNotEmpty()) {
-                            Text(
-                                style.attribution, fontSize = 9.sp, lineHeight = 11.sp, color = Color(0xFF191919),
-                                modifier = Modifier.align(Alignment.BottomEnd).background(Color(0xCCFFFFFF)).padding(horizontal = 4.dp, vertical = 1.dp),
-                            )
-                        }
+                        MapAttribution(look, Modifier.align(Alignment.BottomEnd))
                     }
                     // Griff: zieht die Grenze zwischen Karte und Auswertung.
                     Box(
@@ -301,6 +294,17 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
         )
     }
 
+    if (showLayers) {
+        MapLayersSheet(camera, MapFeature.entries, onDismiss = { showLayers = false }) {
+            LayerLabel(tr("Spur einfärben nach", "Colour track by"))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = colorByName == null, onClick = { colorByName = null }, label = { Text(tr("Einfarbig", "Single colour")) })
+                for (metric in available.filter { it in COLORABLE }) {
+                    FilterChip(selected = metric.name == colorByName, onClick = { colorByName = metric.name }, label = { Text(metric.label) })
+                }
+            }
+        }
+    }
     if (showExport) {
         val label = when {
             !zoomed -> ""
@@ -333,49 +337,9 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MapControls(
-    style: MapStyle,
-    available: List<Metric>,
-    colorBy: Metric?,
-    expanded: Boolean,
-    kmMarks: Boolean,
-    onKmMarks: (Boolean) -> Unit,
-    onStyle: (MapStyle) -> Unit,
-    onColorBy: (Metric?) -> Unit,
-    onFit: () -> Unit,
-    onExpand: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var layers by remember { mutableStateOf(false) }
+private fun MapControls(expanded: Boolean, onLayers: () -> Unit, onFit: () -> Unit, onExpand: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box {
-            MapButton(AppIcons.Layers, tr("Karte und Einfärbung", "Map and colouring")) { layers = true }
-            DropdownMenu(expanded = layers, onDismissRequest = { layers = false }) {
-                MenuLabel(tr("Karte", "Map"))
-                for (option in MapStyle.entries) {
-                    DropdownMenuItem(
-                        text = { Text(option.label) },
-                        leadingIcon = { Check(option == style) },
-                        onClick = { onStyle(option); layers = false },
-                    )
-                }
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(tr("Kilometermarken", "Kilometre marks")) }, leadingIcon = { Check(kmMarks) },
-                    onClick = { onKmMarks(!kmMarks); layers = false },
-                )
-                HorizontalDivider()
-                MenuLabel(tr("Spur einfärben nach", "Colour track by"))
-                DropdownMenuItem(text = { Text(tr("Einfarbig", "Single colour")) }, leadingIcon = { Check(colorBy == null) }, onClick = { onColorBy(null); layers = false })
-                for (metric in available.filter { it in COLORABLE }) {
-                    DropdownMenuItem(
-                        text = { Text(metric.label) },
-                        leadingIcon = { Check(metric == colorBy) },
-                        onClick = { onColorBy(metric); layers = false },
-                    )
-                }
-            }
-        }
+        MapButton(AppIcons.Layers, tr("Kartenebenen", "Map layers"), onLayers)
         MapButton(AppIcons.Fit, tr("Ganze Spur zeigen", "Show whole track"), onFit)
         MapButton(if (expanded) AppIcons.Shorter else AppIcons.Taller, if (expanded) tr("Karte verkleinern", "Shrink map") else tr("Karte vergrößern", "Enlarge map"), onExpand)
     }
@@ -392,21 +356,6 @@ private fun MenuLabel(text: String) {
         text, Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-@Composable
-private fun Check(on: Boolean) {
-    if (on) Icon(AppIcons.Check, null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp))
-}
-
-@Composable
-private fun MapButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 3.dp, modifier = Modifier.size(42.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, description, Modifier.size(22.dp)) }
-    }
 }
 
 /** Skala zur Einfärbung der Spur: eine Farbe von hell (niedrig) nach dunkel (hoch). */

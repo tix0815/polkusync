@@ -5,16 +5,26 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import polkusync.core.tr
 
-/** Woher die Karte kommt. Die App geht nur für diese Kacheln und für Ortsnamen ins Netz. */
+/** Eine Quelle für Kartenkacheln: eine Grundkarte oder eine Überlagerung. */
+interface TileSource {
+    /** Ordnername im Kachelspeicher; darf sich nicht mehr ändern. */
+    val id: String
+
+    /** Vorlage mit {z}, {x}, {y} und wahlweise {s} für einen der Server a, b, c. Null: keine Kacheln. */
+    val url: String?
+    val maxZoom: Int
+}
+
+/** Woher die Karte kommt. Die App geht nur für Kacheln und für Ortsnamen ins Netz. */
 enum class MapStyle(
     private val labelDe: String,
     private val labelEn: String,
     val operator: String,
-    val url: String?,
-    val maxZoom: Int,
+    override val url: String?,
+    override val maxZoom: Int,
     private val attributionDe: String,
     private val attributionEn: String,
-) {
+) : TileSource {
     OSM(
         "OpenStreetMap", "OpenStreetMap", "tile.openstreetmap.org",
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png", 19,
@@ -26,26 +36,114 @@ enum class MapStyle(
         "Daten © OpenStreetMap-Mitwirkende, SRTM · Karte © OpenTopoMap (CC-BY-SA)",
         "Data © OpenStreetMap contributors, SRTM · Map © OpenTopoMap (CC-BY-SA)",
     ),
+    CYCLE(
+        "CyclOSM (Radkarte)", "CyclOSM (cycling map)", "tile-cyclosm.openstreetmap.fr",
+        "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", 20,
+        "Karte: CyclOSM · Daten © OpenStreetMap-Mitwirkende", "Map: CyclOSM · Data © OpenStreetMap contributors",
+    ),
     NONE("Ohne Karte (kein Netz)", "No map (no network)", "", null, 22, "", ""),
     ;
 
+    override val id: String get() = name
     val label: String get() = tr(labelDe, labelEn)
 
     /** Der Urhebervermerk, den die Karte zeigen muss. */
     val attribution: String get() = tr(attributionDe, attributionEn)
 }
 
+/**
+ * Durchsichtige Ebenen über der Grundkarte: die ausgeschilderten Routen von Waymarked Trails.
+ * Bedingungen des Betreibers (Hilfeseite, "Nutzungsbedingungen", gelesen am 2026-12-23): mäßige
+ * Zugriffsraten, Kacheln so oft wie möglich zwischenspeichern, kein Massen-Download; das Overlay
+ * steht unter CC BY-SA 3.0 DE, zu nennen sind OpenStreetMap und Waymarked Trails. Deshalb sind
+ * die Ebenen von sich aus ausgeschaltet und laden nur, was gerade zu sehen ist.
+ */
+enum class MapOverlay(private val labelDe: String, private val labelEn: String, path: String) : TileSource {
+    HIKING("Wanderwege", "Hiking routes", "hiking"),
+    CYCLING("Radrouten", "Cycling routes", "cycling"),
+    MTB("Mountainbike-Routen", "Mountain bike routes", "mtb"),
+    ;
+
+    val operator: String get() = "tile.waymarkedtrails.org"
+    override val id: String get() = "overlay-${name.lowercase()}"
+    override val url: String = "https://tile.waymarkedtrails.org/$path/{z}/{x}/{y}.png"
+    override val maxZoom: Int get() = 18
+    val label: String get() = tr(labelDe, labelEn)
+    val attribution: String get() = tr("Routen: Waymarked Trails (CC BY-SA 3.0 DE)", "Routes: Waymarked Trails (CC BY-SA 3.0 DE)")
+}
+
+/** Was die App selbst auf die Karte zeichnet; jedes Stück lässt sich ausblenden. */
+enum class MapFeature(private val labelDe: String, private val labelEn: String, val byDefault: Boolean) {
+    TRACK("Spur", "Track", true),
+    ENDS("Start und Ziel", "Start and finish", true),
+    KM("Kilometermarken", "Kilometre marks", false),
+    POINTS("Einzelne GPS-Punkte (weit hineingezoomt)", "Single GPS fixes (zoomed far in)", true),
+    SCALE("Maßstab", "Scale bar", true),
+    ;
+
+    val label: String get() = tr(labelDe, labelEn)
+}
+
+/** Alles, was das Aussehen der Karte bestimmt. Gilt für jede Kartenansicht der App. */
+data class MapLook(
+    val style: MapStyle = MapStyle.OSM,
+    val overlays: Set<MapOverlay> = emptySet(),
+    /** Verschiebt die Kachelstufe gegenüber der Regel: höher zeigt mehr Einzelheiten in kleinerer Schrift. */
+    val detail: Int = 0,
+    val features: Set<MapFeature> = MapFeature.entries.filter { it.byDefault }.toSet(),
+) {
+    /** Die Kachelquellen von unten nach oben. "Ohne Karte" heißt ohne Netz, also auch ohne Überlagerungen. */
+    val sources: List<TileSource>
+        get() = if (style.url == null) emptyList() else listOf<TileSource>(style) + MapOverlay.entries.filter { it in overlays }
+
+    fun shows(feature: MapFeature): Boolean = feature in features
+
+    /** Die Urhebervermerke aller sichtbaren Ebenen. */
+    val attribution: String
+        get() = (listOf(style.attribution) + sources.filterIsInstance<MapOverlay>().map { it.attribution })
+            .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+
+    companion object {
+        const val MIN_DETAIL = -2
+        const val MAX_DETAIL = 1
+    }
+}
+
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    private val _mapStyle = MutableStateFlow(
-        runCatching { MapStyle.valueOf(prefs.getString("mapStyle", null) ?: "") }.getOrDefault(MapStyle.OSM)
+    private val _mapLook = MutableStateFlow(
+        MapLook(
+            style = runCatching { MapStyle.valueOf(prefs.getString("mapStyle", null) ?: "") }.getOrDefault(MapStyle.OSM),
+            overlays = MapOverlay.entries.filter { prefs.getBoolean("mapOverlay.${it.name}", false) }.toSet(),
+            detail = prefs.getInt("mapDetail", 0).coerceIn(MapLook.MIN_DETAIL, MapLook.MAX_DETAIL),
+            features = MapFeature.entries.filter { prefs.getBoolean("mapFeature.${it.name}", it.byDefault) }.toSet(),
+        )
     )
-    val mapStyle: StateFlow<MapStyle> = _mapStyle
+
+    /** Grundkarte, Überlagerungen, Detailgrad und was die App selbst einzeichnet. */
+    val mapLook: StateFlow<MapLook> = _mapLook
 
     fun setMapStyle(style: MapStyle) {
         prefs.edit().putString("mapStyle", style.name).apply()
-        _mapStyle.value = style
+        _mapLook.value = _mapLook.value.copy(style = style)
+    }
+
+    fun setMapOverlay(overlay: MapOverlay, on: Boolean) {
+        prefs.edit().putBoolean("mapOverlay.${overlay.name}", on).apply()
+        _mapLook.value = _mapLook.value.let { it.copy(overlays = if (on) it.overlays + overlay else it.overlays - overlay) }
+    }
+
+    fun setMapDetail(detail: Int) {
+        val level = detail.coerceIn(MapLook.MIN_DETAIL, MapLook.MAX_DETAIL)
+        if (level == _mapLook.value.detail) return
+        prefs.edit().putInt("mapDetail", level).apply()
+        _mapLook.value = _mapLook.value.copy(detail = level)
+    }
+
+    fun setMapFeature(feature: MapFeature, on: Boolean) {
+        prefs.edit().putBoolean("mapFeature.${feature.name}", on).apply()
+        _mapLook.value = _mapLook.value.let { it.copy(features = if (on) it.features + feature else it.features - feature) }
     }
 
     /** GPX und FIT nach jedem Abruf in den Download-Ordner kopieren. */

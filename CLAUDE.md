@@ -19,7 +19,10 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   Verbraucher-Apps rudimentär oder versteckt, hier sind sie der Kern.
   Bedienung modern und intuitiv; Vorbilder für Gewohntes: Suunto-App (und ihr
   Handbuch), Garmin, Fitbit.
-- Karte: Online-Kacheln (OpenStreetMap) mit Zwischenspeicher.
+- Karte: Online-Kacheln (OpenStreetMap) mit Zwischenspeicher. In jeder
+  Kartenansicht ein Ebenen-Symbol: Grundkarte wählen, Überlagerungen ein- und
+  ausschalten, Detailgrad per Schieberegler wie bei OsmAnd (Nutzer,
+  2026-12-23 abends).
 - Export und GPS-Werkzeuge (Nutzer, 2026-12-23 nachts): viele Formate (GPX, KML,
   KMZ, GeoJSON, TCX, CSV, JSON, FIT) mit Ausschnitt, Privatzone, Vereinfachen
   und Markern; mehrere Tagesetappen als eine Tour in einer Datei, mit Markern
@@ -77,10 +80,10 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   immer als solches Paar; Aufzählungen bekommen beide Namen als Felder, weil
   ein `tr` in einem statischen Wert beim Sprachwechsel stehen bliebe. Nur im
   Emulator geprüft; der Stand ist auf dem Testhandy installiert, dort aber
-  noch nicht durchgesehen. Seit dem Wechsel der applicationId (20:10) ist die
-  App dort frisch und leer: Berechtigungen neu erteilen, einmal abrufen.
-  **[ANNAHME]** Die Kopplung mit der Uhr gehört zum Handy, nicht zur App, und
-  gilt deshalb weiter; ungetestet.
+  noch nicht durchgesehen. Nach dem Wechsel der applicationId war die App
+  dort frisch und leer; der erste Abruf mit der neuen Kennung (Version 0.3,
+  21:53) lief ohne neue Kopplung durch: Die Kopplung mit der Uhr gehört zum
+  Handy, nicht zur App. Rohdaten, GPX und FIT wieder bytegleich mit dem Mac.
 - App-Name: PolkuSync (vom Nutzer am 2026-12-23 gewählt; "polku" ist finnisch
   für Pfad; davor hieß die App "Uhr-Export"). Der Name steht nur in
   res/values/strings.xml (`app_name`), im Code `App.name`; dazu passen
@@ -112,6 +115,14 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   den Download-Ordner. Rohdaten, GPX und FIT vom Handy sind bytegleich mit
   denen vom Mac. Befunde: docs/protocol-notes.md, Abschnitt 10.
 - Seitdem ist die Uhr mit dem Handy gekoppelt, nicht mehr mit dem Mac.
+- Version 0.3 (2026-12-23 nachts, GitHub-Release `v0.3`).
+  Neu sind die Kartenebenen (ui/MapLayers.kt, Settings.kt `MapLook`): drei
+  Grundkarten oder keine, Routen-Überlagerungen für Wandern, Rad und MTB,
+  Detailgrad -2 bis +1 (verschiebt die Kachelstufe; +1 gilt nur für die
+  Grundkarte und lädt dort etwa viermal so viele Kacheln) und Schalter für
+  Spur, Start/Ziel, Kilometermarken, GPS-Punkte und Maßstab. Gilt für alle Kartenansichten und bleibt
+  gespeichert. Nur im Emulator geprüft. Die Debug-Fassung 0.3 ist auf dem
+  Testhandy.
 - Offen an der App: ein langer Abruf im Akkubetrieb (bisher
   nur am Kabel und mit zwei Workouts); die Oberfläche von 0.2 am Handy
   durchsehen; noch keine echte FIT-Datei aus der Suunto-App importiert; keine
@@ -131,8 +142,8 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Alias und Kennwort stehen in `~/.android/polkusync-release.properties`
   (beides außerhalb des Repositorys, am 2026-12-23 erzeugt). Den Schlüssel nie
   neu erzeugen oder überschreiben: ohne ihn lassen sich installierte Fassungen
-  nicht mehr aktualisieren. Veröffentlicht als GitHub-Release `v0.2` mit
-  `PolkuSync-0.2.apk`. Auf dem Testhandy und im Emulator läuft weiter die
+  nicht mehr aktualisieren. Veröffentlicht als GitHub-Releases `v0.2` und
+  `v0.3`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator läuft weiter die
   Debug-Fassung (für `run-as`); beide Fassungen haben dieselbe Kennung und
   verschiedene Signaturen, lassen sich also nicht übereinander installieren.
 - Emulator zum Ansehen ohne Handy: `~/Library/Android/sdk/emulator/emulator
@@ -208,6 +219,21 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
 - Keine Cloud-Aufrufe, keine Suunto-Zugangsdaten im Projekt. Einzige
   Netzzugriffe der App: Kartenkacheln und die Ortsnamen von Start und Ziel
   (beides vom Nutzer am 2026-12-23 so entschieden).
+- Kartenserver (Bedingungen am 2026-12-23 gelesen, vor jeder Änderung neu
+  lesen): tile.openstreetmap.org
+  (https://operations.osmfoundation.org/policies/tiles/: eigener User-Agent,
+  kein Referer, Kacheln mindestens 7 Tage halten, nur der sichtbare
+  Ausschnitt, kein Vorabladen und kein Offline-Paket, Vermerk sichtbar auf
+  der Karte); tile.opentopomap.org (CC-BY-SA, kein Massen-Download);
+  tile-cyclosm.openstreetmap.fr (laut CyclOSM dieselbe Regel wie OSM);
+  tile.waymarkedtrails.org (Hilfeseite der Karte, "Nutzungsbedingungen":
+  mäßige Zugriffsraten, so oft wie möglich zwischenspeichern, kein
+  Massen-Download, CC BY-SA 3.0 DE). **[ANNAHME]** Die Bedingungen von
+  Waymarked Trails nennen nur das Einbinden in Webseiten und einen korrekten
+  Referer; eine App hat keinen, sie weist sich über den User-Agent aus. Die
+  Routen-Ebenen sind deshalb von sich aus ausgeschaltet. Die App lädt je
+  Server nur, was zu sehen ist, höchstens zwei Abrufe zugleich, und hält
+  Kacheln 30 Tage. Daran nichts lockern.
 - Ortsnamen: Der öffentliche Nominatim-Server hat Nutzungsregeln
   (https://operations.osmfoundation.org/policies/nominatim/): höchstens eine
   Abfrage je Sekunde über alle Nutzer, App per User-Agent kenntlich, Ergebnisse

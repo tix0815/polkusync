@@ -64,7 +64,7 @@ fun SettingsScreen(
     val app = App.instance
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val style by app.settings.mapStyle.collectAsState()
+    val look by app.settings.mapLook.collectAsState()
     val publish by app.settings.publish.collectAsState()
     val generation by app.tiles.generation.collectAsState()
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
@@ -127,7 +127,7 @@ fun SettingsScreen(
                             Modifier.fillMaxWidth().clickable { app.settings.setMapStyle(option) }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = style == option, onClick = { app.settings.setMapStyle(option) })
+                            RadioButton(selected = look.style == option, onClick = { app.settings.setMapStyle(option) })
                             Column(Modifier.padding(start = 4.dp)) {
                                 Text(option.label, style = MaterialTheme.typography.bodyLarge)
                                 if (option.operator.isNotEmpty()) {
@@ -136,6 +136,8 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Überlagerungen (Wander-, Rad- und Mountainbike-Routen), den Detailgrad und was auf der Karte eingezeichnet wird, stellst du über das Ebenen-Symbol auf jeder Karte ein.", "Overlays (hiking, cycling and mountain bike routes), the level of detail and what is drawn on the map are set with the layers button on every map."))
                     Spacer(Modifier.height(8.dp))
                     Small(tr("Kartenkacheln und, wenn eingeschaltet, Ortsnamen sind die einzigen Netzzugriffe der App. Der Betreiber der Kacheln sieht dabei, welche Kartenausschnitte geladen werden, also ungefähr, wo deine Touren liegen. Geladene Kacheln bleiben auf dem Gerät und werden nicht erneut geholt.", "Map tiles and, if switched on, place names are the app's only network access. The tile operator sees which map sections are loaded, so roughly where your tours are. Loaded tiles stay on the device and are not fetched again."))
                     Spacer(Modifier.height(8.dp))

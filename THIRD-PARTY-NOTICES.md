@@ -57,5 +57,8 @@ decoders for that format; no heatshrink source code is included.
 
 Map tiles and place names come from OpenStreetMap services and are
 © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright).
-The optional topographic layer is © OpenTopoMap (CC-BY-SA). Neither is part of
-this repository.
+The optional topographic layer is © OpenTopoMap (CC-BY-SA). The optional
+cycling map is CyclOSM, served by OpenStreetMap France. The optional route
+overlays (hiking, cycling, mountain biking) are from Waymarked Trails
+(CC BY-SA 3.0 DE, https://waymarkedtrails.org). None of this is part of this
+repository; the app shows the attribution on the map.

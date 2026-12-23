@@ -20,7 +20,7 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-data class TileKey(val style: MapStyle, val z: Int, val x: Int, val y: Int)
+data class TileKey(val source: TileSource, val z: Int, val x: Int, val y: Int)
 
 private const val TAG = "PolkuSync"
 
@@ -30,15 +30,22 @@ private const val FRESH_MS = 30L * 24 * 3600 * 1000
 /** Nach einem Fehlschlag frühestens nach dieser Zeit noch einmal versuchen. */
 private const val RETRY_MS = 30_000L
 
+/** So viele Kacheln bleiben mindestens und höchstens im Arbeitsspeicher (je etwa 260 kB). */
+private const val MEMORY_MIN = 160
+private const val MEMORY_MAX = TileStore.MAX_VISIBLE * 3 / 2
+
 /**
- * Kartenkacheln: Arbeitsspeicher -> Datei -> Netz. Das ist der einzige Netzzugriff
- * der App. Höchstens zwei Abrufe gleichzeitig, und nur für Kacheln, die gerade zu
- * sehen sind; gespeicherte Kacheln werden nicht erneut geladen.
+ * Kartenkacheln: Arbeitsspeicher -> Datei -> Netz, für Grundkarten und Überlagerungen.
+ * Höchstens zwei Abrufe gleichzeitig über alle Server, und nur für Kacheln, die gerade
+ * zu sehen sind; gespeicherte Kacheln werden nicht erneut geladen.
  */
 class TileStore(context: Context) {
     private val dir = File(context.filesDir, "tiles")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val memory = LruCache<TileKey, ImageBitmap>(160)
+    private val memory = LruCache<TileKey, ImageBitmap>(MEMORY_MIN)
+
+    /** Steht für eine Kachel, die es beim Server nicht gibt; so wird nicht immer wieder danach gefragt. */
+    private val nothing: ImageBitmap = ImageBitmap(1, 1)
     private val lock = Any()
     private var wanted: List<TileKey> = emptyList()
     private val busy = HashSet<TileKey>()
@@ -57,16 +64,22 @@ class TileStore(context: Context) {
 
     fun cached(key: TileKey): ImageBitmap? = memory.get(key)
 
-    /** Meldet, welche Kacheln gerade gebraucht werden (wichtigste zuerst). Ersetzt die vorige Meldung. */
-    fun want(keys: List<TileKey>) {
+    /**
+     * Meldet, welche Kacheln gerade fehlen (wichtigste zuerst), und wie viele die Karte insgesamt zeigt.
+     * Ersetzt die vorige Meldung. Der Arbeitsspeicher wächst mit, damit sichtbare Kacheln einander
+     * nicht verdrängen, wenn mehrere Ebenen oder ein hoher Detailgrad viele auf einmal brauchen.
+     */
+    fun want(keys: List<TileKey>, visible: Int) {
+        val room = (visible * 3 / 2).coerceIn(MEMORY_MIN, MEMORY_MAX)
+        if (room > memory.maxSize() || room * 3 < memory.maxSize()) memory.resize(room)
         synchronized(lock) { wanted = keys }
-        wake.trySend(Unit)
+        if (keys.isNotEmpty()) wake.trySend(Unit)
     }
 
     private fun next(): TileKey? = synchronized(lock) {
         val now = System.currentTimeMillis()
         val key = wanted.firstOrNull {
-            it.style.url != null && memory.get(it) == null && it !in busy && now - (failedAt[it] ?: 0) > RETRY_MS
+            it.source.url != null && memory.get(it) == null && it !in busy && now - (failedAt[it] ?: 0) > RETRY_MS
         }
         if (key != null) busy.add(key)
         key
@@ -96,13 +109,14 @@ class TileStore(context: Context) {
         }
     }
 
-    private fun file(key: TileKey) = File(dir, "${key.style.name}/${key.z}/${key.x}/${key.y}.png")
+    private fun file(key: TileKey) = File(dir, "${key.source.id}/${key.z}/${key.x}/${key.y}.png")
 
     private fun load(key: TileKey): ImageBitmap? {
         val file = file(key)
         val stored = if (file.exists()) decode(file.readBytes()) else null
         if (stored != null && System.currentTimeMillis() - file.lastModified() < FRESH_MS) return stored
         val fetched = runCatching { fetch(key) }.getOrNull() ?: return stored // ohne Netz bleibt die alte Kachel
+        if (fetched.isEmpty()) return stored ?: nothing
         val image = decode(fetched) ?: return stored
         file.parentFile?.mkdirs()
         val part = File(file.path + ".part")
@@ -111,17 +125,28 @@ class TileStore(context: Context) {
         return image
     }
 
-    private fun decode(bytes: ByteArray): ImageBitmap? =
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    private fun decode(bytes: ByteArray): ImageBitmap? {
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        // Wo eine Überlagerung nichts zeigt, kommt eine winzige, ganz durchsichtige Kachel; die braucht keinen Speicher.
+        if (bytes.size < 1024 && bitmap.hasAlpha()) {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            if (pixels.all { it ushr 24 == 0 }) return nothing
+        }
+        return bitmap.asImageBitmap()
+    }
 
+    /** Holt eine Kachel. Ein leeres Ergebnis heißt: Der Server hat an dieser Stelle keine (HTTP 404). */
     private fun fetch(key: TileKey): ByteArray? {
-        val template = key.style.url ?: return null
-        val url = template.replace("{z}", key.z.toString()).replace("{x}", key.x.toString()).replace("{y}", key.y.toString())
+        val template = key.source.url ?: return null
+        val url = template.replace("{s}", "abc"[(key.x + key.y) % 3].toString())
+            .replace("{z}", key.z.toString()).replace("{x}", key.x.toString()).replace("{y}", key.y.toString())
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
             connection.setRequestProperty("User-Agent", userAgent)
+            if (connection.responseCode == 404) return ByteArray(0)
             if (connection.responseCode != 200) throw java.io.IOException("HTTP ${connection.responseCode}")
             return connection.inputStream.use { it.readBytes() }
         } finally {
@@ -137,5 +162,10 @@ class TileStore(context: Context) {
         dir.deleteRecursively()
         memory.evictAll()
         _generation.value++
+    }
+
+    companion object {
+        /** Mehr Kacheln zeigt eine Karte nicht auf einmal; sonst verdrängten sie einander aus dem Arbeitsspeicher. */
+        const val MAX_VISIBLE = 320
     }
 }

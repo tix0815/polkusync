@@ -47,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import polkusync.app.App
 import polkusync.app.ExportFile
+import polkusync.app.MapFeature
 import polkusync.app.slug
 import polkusync.core.ExportFormat
 import polkusync.core.ExportTrack
@@ -93,7 +94,8 @@ private val TOUR_FORMATS = listOf(ExportFormat.GPX, ExportFormat.KML, ExportForm
 @Composable
 private fun TourContent(sessions: List<Session>) {
     val actions = rememberExportActions()
-    val style by App.instance.settings.mapStyle.collectAsState()
+    val look by App.instance.settings.mapLook.collectAsState()
+    var showLayers by remember { mutableStateOf(false) }
     val names by App.instance.names.names.collectAsState()
     var name by rememberSaveable { mutableStateOf(tourName(sessions, names)) }
     // Solange der Name nicht von Hand geändert ist, folgt er den Ortsnamen der Etappen.
@@ -139,14 +141,15 @@ private fun TourContent(sessions: List<Session>) {
     Column(Modifier.fillMaxSize()) {
         if (lines.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().height(260.dp)) {
-                TourMap(lines, camera, style, Modifier.fillMaxSize())
-                if (style.attribution.isNotEmpty()) {
-                    Text(
-                        style.attribution, fontSize = 9.sp, lineHeight = 11.sp, color = Color(0xFF191919),
-                        modifier = Modifier.align(Alignment.BottomEnd).background(Color(0xCCFFFFFF)).padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
+                TourMap(lines, camera, look, Modifier.fillMaxSize())
+                Column(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    MapButton(AppIcons.Layers, tr("Kartenebenen", "Map layers")) { showLayers = true }
                 }
+                MapAttribution(look, Modifier.align(Alignment.BottomEnd))
             }
+        }
+        if (showLayers) {
+            MapLayersSheet(camera, listOf(MapFeature.TRACK, MapFeature.ENDS, MapFeature.SCALE), onDismiss = { showLayers = false })
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),

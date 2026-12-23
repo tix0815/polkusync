@@ -674,3 +674,47 @@ Hand. Nutzungsregeln des öffentlichen Servers: CLAUDE.md, Abschnitt Regeln.
 - Beobachtet beim englischen Test: Der Ortsname kommt in englischer Fassung
   der App zweisprachig, wenn es vor Ort zwei Namen und keinen englischen
   gibt (Form "Name A - Name B"); in der deutschen Fassung kommt der deutsche.
+
+### Kartenebenen und Detailgrad (2026-12-23, 21 Uhr) – nur im Emulator geprüft
+
+- Ebenen-Symbol auf der Karte der Detailansicht und der Tour-Ansicht öffnet
+  ein Blatt in der unteren Bildschirmhälfte; die Karte darüber bleibt sichtbar
+  und folgt jeder Änderung sofort.
+- Geprüft (englisch, Texte auch deutsch): Grundkarten OpenStreetMap,
+  OpenTopoMap und CyclOSM laden; "Ohne Karte" schaltet auch Überlagerungen
+  und Regler ab. Überlagerungen Wanderwege und Mountainbike-Routen liegen
+  richtig über der Karte, der Urhebervermerk nennt beide Quellen.
+  Detailgrad: Stufe +1 zeigt Kachelstufe 14 statt 13, Stufe -2 Stufe 11;
+  Ziehen und Antippen des Reglers gehen. Schalter Spur, Kilometermarken und
+  Maßstab wirken. Kein Absturz.
+- Befund am Regler: Am rechten Anschlag liegt der Griff im Randstreifen der
+  Zurück-Geste (im Emulator 78 px). Ohne Ausnahme schloss ein Zug von dort
+  das Blatt; die Ausnahme (`systemGestureExclusion`) reicht jetzt bis zum
+  Bildschirmrand.
+- Server, wie am 2026-12-23 beobachtet: tile.waymarkedtrails.org liefert
+  hiking, cycling und mtb bis Stufe 18 (Stufe 19: HTTP 404), leere Kacheln
+  als 116 Byte großes PNG mit HTTP 200, `Cache-Control: max-age=86400`;
+  tile-cyclosm.openstreetmap.fr liefert bis Stufe 20.
+- Schonung von Speicher und Servern: Der Detailgrad über der Regel gilt nur
+  für die Grundkarte, die Routen-Ebenen bleiben auf der Regelstufe. Eine
+  Karte zeigt höchstens 320 Kacheln auf einmal (sonst eine Stufe gröber), der
+  Arbeitsspeicher hält bis 480 (etwa 125 MB); ganz durchsichtige Kacheln der
+  Überlagerungen belegen keinen.
+- Nicht geprüft: am Handy; die Ebene Radrouten; die Grenze von 320 Kacheln
+  (im Emulator nie erreicht); Verhalten ohne Netz mit eingeschalteten
+  Überlagerungen.
+
+### Version 0.3 am Handy, erster Abruf mit der neuen Kennung (2026-12-23, 21:53) – beobachtet
+
+- Debug-Fassung 0.3 über 0.2 installiert; die App war seit dem Wechsel der
+  Kennung leer, die Berechtigungen neu zu erteilen.
+- Abruf ohne neue Kopplung: Uhr gefunden, Handshake nach 2 s beantwortet,
+  keine Code-Abfrage. Damit ist die Annahme bestätigt, dass die Kopplung am
+  Handy hängt und nicht an der App.
+- 2 Workouts in 107 s (140 kB in 40 s, 258 kB in 64 s). Alle sechs Rohdateien
+  und die vier festen Exporte sind bytegleich mit denen am Mac; die Kopien
+  liegen in `Download/PolkuSync`.
+- Release-Fassung 0.3 gebaut (gleicher Schlüssel wie 0.2, versionCode 3) und
+  nur auf Signatur und Kennung geprüft, nicht gestartet. Das Update von 0.2
+  auf 0.3 über eine bestehende Installation ist ungetestet.
+- Die Kartenebenen sind am Handy noch nicht durchgesehen.
