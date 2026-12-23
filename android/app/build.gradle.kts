@@ -1,23 +1,52 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Signatur der Release-Fassung. Schlüssel und Kennwort liegen außerhalb des Repositorys:
+// eine Datei mit storeFile, storePassword, keyAlias und keyPassword, zu finden über die
+// Umgebungsvariable POLKUSYNC_SIGNING oder unter ~/.android/polkusync-release.properties.
+// Fehlt sie, entsteht die Release-Fassung unsigniert; die Debug-Fassung baut immer.
+val releaseSigning = Properties().apply {
+    val source = File(System.getenv("POLKUSYNC_SIGNING") ?: "${System.getProperty("user.home")}/.android/polkusync-release.properties")
+    if (source.isFile) source.inputStream().use { load(it) }
+}
+
 android {
-    namespace = "suunto.app"
+    namespace = "polkusync.app"
     // Die Compose-Bibliotheken verlangen mindestens API-Stand 37.1.
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "local.suunto.export"
+        applicationId = "local.polkusync.export"
         minSdk = 33 // Bluetooth-API mit Wert im Callback, keine Standort-Berechtigung nötig
         targetSdk = 36
         versionCode = 2
         versionName = "0.2"
+    }
+
+    signingConfigs {
+        if (releaseSigning.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = File(releaseSigning.getProperty("storeFile"))
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Ohne Verkleinerung: dieselben Klassen wie in der an der Uhr geprüften Debug-Fassung.
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {

@@ -77,14 +77,21 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   immer als solches Paar; Aufzählungen bekommen beide Namen als Felder, weil
   ein `tr` in einem statischen Wert beim Sprachwechsel stehen bliebe. Nur im
   Emulator geprüft; der Stand ist auf dem Testhandy installiert, dort aber
-  noch nicht durchgesehen.
+  noch nicht durchgesehen. Seit dem Wechsel der applicationId (20:10) ist die
+  App dort frisch und leer: Berechtigungen neu erteilen, einmal abrufen.
+  **[ANNAHME]** Die Kopplung mit der Uhr gehört zum Handy, nicht zur App, und
+  gilt deshalb weiter; ungetestet.
 - App-Name: PolkuSync (vom Nutzer am 2026-12-23 gewählt; "polku" ist finnisch
   für Pfad; davor hieß die App "Uhr-Export"). Der Name steht nur in
   res/values/strings.xml (`app_name`), im Code `App.name`; dazu passen
   `Publisher.FOLDER` (Ordner `Download/PolkuSync`), das Log-Tag `PolkuSync` und
-  die Kennung `polkusync-session` im JSON-Export. Die applicationId
-  `local.suunto.export` und die Kotlin-Pakete `suunto.*` sind geblieben, sonst
-  gingen die Daten auf dem Handy verloren.
+  die Kennung `polkusync-session` im JSON-Export. Seit dem Abend des
+  2026-12-23 heißen auch die applicationId (`local.polkusync.export`) und die
+  Kotlin-Pakete (`polkusync.app`, `polkusync.core`) so; die Testdaten der alten
+  Kennung `local.suunto.export` hat der Nutzer dafür aufgegeben. Geblieben
+  sind der Name des Python-Werkzeugs (`suunto`) und die Kennung
+  `creator="suunto (BLE, ohne Cloud)"` im festen GPX-Export, weil der
+  bytegleich mit Python und exports/ bleiben muss (Änderung zuerst dort).
 - App-Symbol: gelb (ähnlich RAL 1028, vom Nutzer so gewünscht), weißer Pfad
   über Hügeln zur Sonne. Erzeugt von android/tools/make_icon.py; dort ändern,
   nicht die XML-Dateien von Hand.
@@ -118,9 +125,19 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   `./gradlew :core:test :app:assembleDebug` und
   `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
   Sind Handy und Emulator zugleich da: `adb -s <Gerät>`.
+- Release-Fassung: `./gradlew :app:assembleRelease` (nicht verkleinert, damit
+  sie dieselben Klassen hat wie die an der Uhr geprüfte Debug-Fassung).
+  Signiert wird mit dem Schlüssel `~/.android/polkusync-release.jks`; Pfad,
+  Alias und Kennwort stehen in `~/.android/polkusync-release.properties`
+  (beides außerhalb des Repositorys, am 2026-12-23 erzeugt). Den Schlüssel nie
+  neu erzeugen oder überschreiben: ohne ihn lassen sich installierte Fassungen
+  nicht mehr aktualisieren. Veröffentlicht als GitHub-Release `v0.2` mit
+  `PolkuSync-0.2.apk`. Auf dem Testhandy und im Emulator läuft weiter die
+  Debug-Fassung (für `run-as`); beide Fassungen haben dieselbe Kennung und
+  verschiedene Signaturen, lassen sich also nicht übereinander installieren.
 - Emulator zum Ansehen ohne Handy: `~/Library/Android/sdk/emulator/emulator
   -avd uhrtest`. Er hat kein echtes Bluetooth, erreicht die Uhr also nie;
-  Testdaten kommen per `run-as local.suunto.export` nach files/captures.
+  Testdaten kommen per `run-as local.polkusync.export` nach files/captures.
 - Entscheidung des Nutzers (2026-12-23): Android-App direkt, kein HCI-Snoop-
   Mitschnitt der Suunto-App vorab.
 - Protokoll und alle Befunde: docs/protocol-notes.md (Abschnitt 8 = an dieser

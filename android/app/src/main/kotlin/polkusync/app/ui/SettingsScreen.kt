@@ -1,0 +1,249 @@
+package polkusync.app.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import polkusync.app.App
+import polkusync.app.BuildConfig
+import polkusync.app.MapStyle
+import polkusync.app.Publisher
+import polkusync.app.Settings
+import polkusync.app.SyncSnapshot
+import polkusync.core.tr
+
+@Composable
+fun SettingsScreen(
+    sync: SyncSnapshot,
+    onBack: () -> Unit,
+    onSync: () -> Unit,
+    /** Prüfabruf: alles noch einmal lesen und vergleichen. */
+    onVerify: () -> Unit,
+    onShowSync: () -> Unit,
+    onImport: () -> Unit,
+) {
+    val app = App.instance
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val style by app.settings.mapStyle.collectAsState()
+    val publish by app.settings.publish.collectAsState()
+    val generation by app.tiles.generation.collectAsState()
+    var cacheBytes by remember { mutableStateOf<Long?>(null) }
+    val placeLookup by app.settings.placeLookup.collectAsState()
+    val placeServer by app.settings.placeServer.collectAsState()
+    val placeStatus by app.names.status.collectAsState()
+    var serverText by remember(placeServer) { mutableStateOf(placeServer) }
+    LaunchedEffect(generation / 20) { cacheBytes = app.tiles.sizeBytes() }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column {
+            TopAppBar(
+                title = { Text(tr("Einstellungen", "Settings")) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, tr("Zurück", "Back")) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp)) {
+                Section(tr("Uhr", "Watch")) {
+                    Body(
+                        when {
+                            sync.running -> sync.status
+                            sync.error != null -> tr("Letzter Abruf nicht fertig geworden: ${sync.error}", "Last sync not finished: ${sync.error}")
+                            sync.result != null -> tr("Letzter Abruf: ${sync.result}", "Last sync: ${sync.result}")
+                            else -> tr("Holt alle Workouts, die auf der Uhr liegen und hier noch fehlen. Die Uhr wird dabei nur gelesen.", "Fetches every workout that is on the watch and still missing here. The watch is only read.")
+                        },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row {
+                        Button(onClick = onSync, enabled = !sync.running) {
+                            Icon(AppIcons.Sync, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (sync.running) tr("Abruf läuft …", "Sync running …") else tr("Synchronisieren", "Sync"))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = onShowSync) { Text(tr("Protokoll", "Log")) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Der Abruf läuft im Hintergrund weiter, wenn du die App verlässt. Die Uhr hält nur eine Kopplung: solange sie mit der Suunto-App verbunden ist, weist sie diese App ab.", "The sync keeps running in the background when you leave the app. The watch keeps only one pairing: as long as it is connected to the Suunto app, it refuses this app."))
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onVerify, enabled = !sync.running) { Text(tr("Prüfabruf", "Verify")) }
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Liest alle Workouts noch einmal von der Uhr und vergleicht sie Byte für Byte mit den gespeicherten Rohdaten. Dauert so lange wie ein erster Abruf; gespeichert oder überschrieben wird nichts, die Uhr wird nur gelesen.", "Reads every workout from the watch once more and compares it byte by byte with the stored raw data. Takes as long as a first sync; nothing is saved or overwritten, the watch is only read."))
+                }
+
+                Section("Import") {
+                    Body(tr("Workouts, die nicht mehr auf der Uhr sind, kommen als FIT-Dateien herein: einzeln, mehrere auf einmal oder als ZIP-Archiv. Was schon vorhanden ist, wird erkannt und nicht doppelt angelegt.", "Workouts that are no longer on the watch come in as FIT files: one at a time, several at once or as a ZIP archive. What is already here is recognised and not added twice."))
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onImport) {
+                        Icon(AppIcons.Download, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("FIT-Dateien auswählen", "Choose FIT files"))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Android lässt keine App an die Daten einer anderen. Der Weg aus der Suunto-App führt deshalb über exportierte FIT-Dateien. Bietet eine App eine FIT-Datei über „Teilen“ oder „Öffnen mit“ an, kannst du ${App.name} direkt als Ziel wählen.", "Android lets no app read another app's data. The way out of the Suunto app is therefore via exported FIT files. If an app offers a FIT file through “Share” or “Open with”, you can pick ${App.name} directly as the target."))
+                }
+
+                Section(tr("Karte", "Map")) {
+                    for (option in MapStyle.entries) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { app.settings.setMapStyle(option) }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = style == option, onClick = { app.settings.setMapStyle(option) })
+                            Column(Modifier.padding(start = 4.dp)) {
+                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                if (option.operator.isNotEmpty()) {
+                                    Text(tr("Kacheln von ${option.operator}", "Tiles from ${option.operator}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Kartenkacheln und, wenn eingeschaltet, Ortsnamen sind die einzigen Netzzugriffe der App. Der Betreiber der Kacheln sieht dabei, welche Kartenausschnitte geladen werden, also ungefähr, wo deine Touren liegen. Geladene Kacheln bleiben auf dem Gerät und werden nicht erneut geholt.", "Map tiles and, if switched on, place names are the app's only network access. The tile operator sees which map sections are loaded, so roughly where your tours are. Loaded tiles stay on the device and are not fetched again."))
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            tr("Kartenspeicher: ${cacheBytes?.let { megabytes(it) } ?: "…"}", "Map cache: ${cacheBytes?.let { megabytes(it) } ?: "…"}"),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        )
+                        TextButton(onClick = { scope.launch { app.tiles.clear(); cacheBytes = app.tiles.sizeBytes() } }) { Text(tr("Leeren", "Clear")) }
+                    }
+                }
+
+                Section(tr("Ortsnamen", "Place names")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Start und Ziel nachschlagen", "Look up start and finish"), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                tr("Benennt jede Etappe nach den Orten an Start und Ziel („Ort A – Ort B“): in der Übersicht, in Touren und in exportierten Dateien.", "Names every stage after the places at start and finish (“Place A – Place B”): in the overview, in tours and in exported files."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = placeLookup, onCheckedChange = { app.settings.setPlaceLookup(it) })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Dafür gehen die Koordinaten von Start und Ziel, auf rund 10 m gerundet, einmal je Stelle an den Dienst Nominatim von OpenStreetMap; der Betreiber sieht dabei auch die IP-Adresse. Beginnt ein Workout zu Hause, ist das dein Wohnort. Die Antworten bleiben auf dem Gerät, dieselbe Stelle wird nicht noch einmal gefragt. Namen von Hand eintragen geht immer, auch wenn das hier aus ist.", "For this the coordinates of start and finish, rounded to about 10 m, go once per place to OpenStreetMap's Nominatim service; the operator also sees the IP address. If a workout starts at home, that is where you live. The answers stay on the device, the same place is not asked again. Entering names by hand always works, even when this is off."))
+                    if (placeStatus.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Body(placeStatus)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = serverText, onValueChange = { serverText = it.take(200) }, singleLine = true,
+                        label = { Text("Server") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row {
+                        TextButton(
+                            enabled = serverText.trim() != placeServer,
+                            onClick = { app.settings.setPlaceServer(serverText); app.names.retryNow() },
+                        ) { Text(tr("Übernehmen", "Apply")) }
+                        TextButton(
+                            enabled = placeServer != Settings.DEFAULT_PLACE_SERVER,
+                            onClick = { app.settings.setPlaceServer(""); app.names.retryNow() },
+                        ) { Text(tr("Zurücksetzen", "Reset")) }
+                    }
+                    Small(tr("Der öffentliche Server wird von der OpenStreetMap-Stiftung für alle betrieben und hat Regeln: höchstens eine Abfrage je Sekunde, keine Massenabfragen, Ergebnisse speichern, keine persönlichen Daten. Die App fragt höchstens alle 2,5 Sekunden und jede Stelle nur einmal. Wer sehr viele Workouts importiert oder das nicht möchte, trägt hier einen eigenen Nominatim-Server ein oder schaltet das Nachschlagen aus. Regeln: ${Settings.PLACE_POLICY.removePrefix("https://")}", "The public server is run by the OpenStreetMap Foundation for everyone and has rules: at most one request per second, no bulk requests, store the results, no personal data. The app asks at most every 2.5 seconds and each place only once. If you import a great many workouts or do not want this, enter your own Nominatim server here or switch the lookup off. Rules: ${Settings.PLACE_POLICY.removePrefix("https://")}"))
+                }
+
+                Section("Export") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Dateien in den Download-Ordner kopieren", "Copy files to the Download folder"), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                tr("Nach jedem Abruf GPX, FIT und Rohdaten nach Download/${Publisher.FOLDER}. Einzelne Workouts lassen sich auch aus der Detailansicht teilen.", "After every sync GPX, FIT and raw data go to Download/${Publisher.FOLDER}. Single workouts can also be shared from the detail view."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = publish, onCheckedChange = { app.settings.setPublish(it) })
+                    }
+                }
+
+                Section(tr("Sprache", "Language")) {
+                    Small(tr("Die App folgt der Sprache des Geräts: Deutsch auf deutschen Geräten, sonst Englisch. In den Android-Einstellungen lässt sich die Sprache nur für diese App festlegen.", "The app follows the device language: German on German devices, English otherwise. In the Android settings the language can be set for this app alone."))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(android.provider.Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                            )
+                        } catch (error: ActivityNotFoundException) {
+                            // Geräte ohne diese Seite: dann bleibt es bei der Sprache des Geräts.
+                        }
+                    }) { Text(tr("Sprache der App wählen", "Choose app language")) }
+                }
+
+                Section(tr("Über", "About")) {
+                    Body("${App.name} ${BuildConfig.VERSION_NAME}")
+                    Spacer(Modifier.height(4.dp))
+                    Small(tr("Alle Workouts bleiben auf diesem Gerät. Keine Konten, keine Cloud, kein Schreiben auf die Uhr. Kartendaten und Ortsnamen: © OpenStreetMap-Mitwirkende (ODbL). Das Protokoll der Uhr stammt aus dem Projekt harbour-suuntosync (MIT-Lizenz).", "All workouts stay on this device. No accounts, no cloud, no writing to the watch. Map data and place names: © OpenStreetMap contributors (ODbL). The watch protocol comes from the harbour-suuntosync project (MIT licence)."))
+                }
+            }
+        }
+    }
+}
+
+private fun megabytes(bytes: Long): String = "${number(bytes / 1_000_000.0, 1)} MB"
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Body(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun Small(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}

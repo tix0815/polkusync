@@ -653,3 +653,24 @@ Hand. Nutzungsregeln des öffentlichen Servers: CLAUDE.md, Abschnitt Regeln.
   `Download/PolkuSync`; der alte Ordner `Download/Uhr-Export` bleibt liegen
   und kann von Hand gelöscht werden. Das Log-Tag heißt `PolkuSync`
   (`adb logcat -s PolkuSync`).
+
+### Neue App-Kennung und Release-Fassung (2026-12-23, 20:10)
+
+- applicationId `local.polkusync.export`, Kotlin-Pakete `polkusync.app` und
+  `polkusync.core`. Bau, 37 Kern-Tests und Lint wie zuvor.
+- Release-Fassung (signiert, nicht verkleinert, 26 MB) im Emulator frisch
+  installiert und geprüft: Start, Einstellungen, FIT-Import über die
+  Dateiauswahl, Detailansicht mit Karte und nachgeschlagenem Ortsnamen, kein
+  Absturz; `run-as` wird abgewiesen (nicht debuggable). `apksigner verify`:
+  Signaturschema v2 gültig.
+- Nicht geprüft: die Release-Fassung an einem echten Gerät und an der Uhr.
+  Sie hat dieselben Klassen wie die Debug-Fassung, an der Uhr gelaufen ist
+  aber nur diese (und unter der alten Kennung).
+- Testhandy: Debug-Fassung mit der neuen Kennung installiert, die alte App
+  samt Testdaten entfernt (vom Nutzer so gewollt). Ihre Abruf-Mitschnitte
+  liegen vorher gesichert in `captures/android-*.jsonl`. Die neue App ist dort
+  noch nicht geöffnet; ob die bestehende Kopplung mit der Uhr für sie gilt,
+  ist ungetestet (**[ANNAHME]**: ja, die Kopplung gehört zum Handy).
+- Beobachtet beim englischen Test: Der Ortsname kommt in englischer Fassung
+  der App zweisprachig, wenn es vor Ort zwei Namen und keinen englischen
+  gibt (Form "Name A - Name B"); in der deutschen Fassung kommt der deutsche.

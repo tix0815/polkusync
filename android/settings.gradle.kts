@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "suunto-android"
+rootProject.name = "polkusync-android"
 include(":core", ":app")

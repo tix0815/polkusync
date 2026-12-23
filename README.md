@@ -64,12 +64,24 @@ models are untested. Details and open questions: `docs/protocol-notes.md`.
 The watch keeps a single pairing. While it is paired with the vendor app it
 refuses this one, and the other way round.
 
+### Installing
+
+Signed APKs are attached to the
+[releases](https://github.com/tix0815/polkusync/releases). They need
+Android 13 or later and are installed by hand (sideloading); there is no
+store listing.
+
 ### Building
 
     export JAVA_HOME=/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home
     cd android
     ./gradlew :core:test :app:assembleDebug     # needs SDK platform android-37.2
     adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+`./gradlew :app:assembleRelease` builds the release variant. It is signed if
+a file with `storeFile`, `storePassword`, `keyAlias` and `keyPassword` is
+found via the environment variable `POLKUSYNC_SIGNING` or at
+`~/.android/polkusync-release.properties`; otherwise it stays unsigned.
 
 Most tests in `android/core` compare the Kotlin code with the Python code on
 real recordings. Those recordings contain GPS tracks and a serial number and

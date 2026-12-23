@@ -12,7 +12,7 @@ SBEM container format, the layout of the FIT export and the table of activity
 types were learned and in part ported from this project. Files that derive
 from it say so in their header: `src/suunto/whiteboard.py`, `sbem.py`,
 `fit.py`, `activities.py`, `ble.py` and their Kotlin counterparts in
-`android/core/src/main/kotlin/suunto/core/` (`Frames.kt`, `Whiteboard.kt`,
+`android/core/src/main/kotlin/polkusync/core/` (`Frames.kt`, `Whiteboard.kt`,
 `Sbem.kt`, `Fit.kt`, `Activities.kt`).
 
 ```
@@ -44,7 +44,7 @@ SOFTWARE.
 https://github.com/atomicobject/heatshrink (ISC License), by Scott Vokes
 
 The watch compresses workout data with heatshrink. `src/suunto/heatshrink.py`
-and `android/core/src/main/kotlin/suunto/core/Heatshrink.kt` are independent
+and `android/core/src/main/kotlin/polkusync/core/Heatshrink.kt` are independent
 decoders for that format; no heatshrink source code is included.
 
 ## Gradle Wrapper

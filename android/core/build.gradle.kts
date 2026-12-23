@@ -26,7 +26,7 @@ tasks.test {
     useJUnitPlatform()
     // Die Tests lesen die Rohdaten und die Python-Exporte des Repos (captures/, exports/).
     val repo = rootDir.parentFile.absolutePath
-    systemProperty("suunto.repo", repo)
+    systemProperty("polkusync.repo", repo)
     inputs.dir("$repo/captures").optional()
     inputs.dir("$repo/exports").optional()
     testLogging {
