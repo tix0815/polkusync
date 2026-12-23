@@ -120,13 +120,18 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Grundkarten oder keine, Routen-Überlagerungen für Wandern, Rad und MTB,
   Detailgrad -2 bis +1 (verschiebt die Kachelstufe; +1 gilt nur für die
   Grundkarte und lädt dort etwa viermal so viele Kacheln) und Schalter für
-  Spur, Start/Ziel, Kilometermarken, GPS-Punkte und Maßstab. Gilt für alle Kartenansichten und bleibt
-  gespeichert. Nur im Emulator geprüft. Die Debug-Fassung 0.3 ist auf dem
-  Testhandy.
-- Offen an der App: ein langer Abruf im Akkubetrieb (bisher
-  nur am Kabel und mit zwei Workouts); die Oberfläche von 0.2 am Handy
-  durchsehen; noch keine echte FIT-Datei aus der Suunto-App importiert; keine
-  exportierte Datei in einem fremden Programm geöffnet; Routenplanung fehlt.
+  Spur, Start/Ziel, Kilometermarken, GPS-Punkte und Maßstab. Gilt für alle
+  Kartenansichten und bleibt gespeichert. Selbst geprüft nur im Emulator; die
+  Debug-Fassung 0.3 ist auf dem Testhandy, und dort funktionieren
+  Kartenebenen und Detailgrad laut Nutzer (2026-12-23 nachts, ohne
+  Einzelheiten).
+- Offen an der App: ein langer Abruf im Akkubetrieb (bisher nur am Kabel und
+  mit zwei Workouts); die übrige Oberfläche am Handy durchsehen (Export,
+  Tour, Import, englische Texte); die Release-Fassung 0.3 ist nur auf
+  Signatur und Kennung geprüft, nie gestartet, und das Update von 0.2 auf 0.3
+  ist ungetestet; noch keine echte FIT-Datei aus der Suunto-App importiert;
+  keine exportierte Datei in einem fremden Programm geöffnet; Routenplanung
+  fehlt.
 - Python bleibt die Referenz: Änderungen am Format zuerst dort, dann
   `uv run --with garmin-fit-sdk python android/core/src/test/make_golden.py`
   und die Kotlin-Tests.
@@ -143,9 +148,10 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   (beides außerhalb des Repositorys, am 2026-12-23 erzeugt). Den Schlüssel nie
   neu erzeugen oder überschreiben: ohne ihn lassen sich installierte Fassungen
   nicht mehr aktualisieren. Veröffentlicht als GitHub-Releases `v0.2` und
-  `v0.3`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator läuft weiter die
-  Debug-Fassung (für `run-as`); beide Fassungen haben dieselbe Kennung und
-  verschiedene Signaturen, lassen sich also nicht übereinander installieren.
+  `v0.3`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
+  läuft weiter die Debug-Fassung (für `run-as`); beide Fassungen haben
+  dieselbe Kennung und verschiedene Signaturen, lassen sich also nicht
+  übereinander installieren.
 - Emulator zum Ansehen ohne Handy: `~/Library/Android/sdk/emulator/emulator
   -avd uhrtest`. Er hat kein echtes Bluetooth, erreicht die Uhr also nie;
   Testdaten kommen per `run-as local.polkusync.export` nach files/captures.

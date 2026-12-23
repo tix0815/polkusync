@@ -717,4 +717,7 @@ Hand. Nutzungsregeln des öffentlichen Servers: CLAUDE.md, Abschnitt Regeln.
 - Release-Fassung 0.3 gebaut (gleicher Schlüssel wie 0.2, versionCode 3) und
   nur auf Signatur und Kennung geprüft, nicht gestartet. Das Update von 0.2
   auf 0.3 über eine bestehende Installation ist ungetestet.
-- Die Kartenebenen sind am Handy noch nicht durchgesehen.
+- Kartenebenen und Detailgrad am Handy: laut Nutzer funktionieren sie
+  (Rückmeldung am selben Abend, ohne Einzelheiten). Welche Grundkarten und
+  Überlagerungen dabei an waren, ist nicht festgehalten; selbst gesehen sind
+  sie nur im Emulator.
