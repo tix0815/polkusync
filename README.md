@@ -1,4 +1,7 @@
-# PolkuSync
+<h1 align="center">
+  <img src="docs/icon.svg" width="128" height="128" alt="PolkuSync app icon"><br>
+  PolkuSync
+</h1>
 
 Workouts from a Suunto 9 Baro straight to your own devices over Bluetooth LE.
 No cloud, no account, no vendor app in between. *Polku* is Finnish for

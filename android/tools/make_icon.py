@@ -1,12 +1,14 @@
-"""Erzeugt das App-Symbol aus einer Beschreibung: Android-Vektoren und eine SVG-Vorschau.
+"""Erzeugt das App-Symbol aus einer Beschreibung: Android-Vektoren, eine SVG-Vorschau und das Symbol für die README.
 
-  python3 tools/make_icon.py app/src/main/res /tmp/vorschau.svg     (in android/)
+  python3 tools/make_icon.py app/src/main/res /tmp/vorschau.svg ../docs/icon.svg     (in android/)
 
 Schreibt res/mipmap-anydpi/ic_launcher.xml, die drei Ebenen in res/drawable und ic_notification.xml.
+Das dritte Argument ist freiwillig: dasselbe Symbol als einzelne SVG-Datei (abgerundetes Quadrat).
 """
 import re, sys, pathlib
 
 RES = pathlib.Path(sys.argv[1]); PREVIEW = pathlib.Path(sys.argv[2])
+ICON = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
 
 # Zeichenfläche des adaptiven Symbols: 108 x 108, sicher sichtbar ist der Kreis mit Radius 33 um die Mitte.
 # Grundfarbe: Gelb wie RAL 1028 (Melonengelb, etwa #F4A900). Hügel Ton in Ton dunkler, Pfad und Sonne weiß.
@@ -128,4 +130,10 @@ preview = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 190 154" width
            f'<clipPath id="squircle"><rect width="72" height="72" rx="20"/></clipPath></defs>'
            + ''.join(tiles) + mono + note + '</svg>')
 PREVIEW.write_text(preview)
+
+# Einzelnes Symbol für Webseiten: die sichtbare Fläche 72 x 72 als abgerundetes Quadrat.
+if ICON:
+    ICON.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="512" height="512">'
+                    '<title>PolkuSync</title><clipPath id="shape"><rect width="72" height="72" rx="17"/></clipPath>'
+                    f'<g clip-path="url(#shape)"><g transform="translate(-18,-18)">{svg_layers()}</g></g></svg>\n')
 print("geschrieben")
