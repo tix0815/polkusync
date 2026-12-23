@@ -640,3 +640,16 @@ Hand. Nutzungsregeln des öffentlichen Servers: CLAUDE.md, Abschnitt Regeln.
   Sprachen am Montag; Ortsnamen werden zuerst in der Sprache der App erfragt;
   die englischen Sportnamen sind eigene Übersetzungen, nicht die der
   Suunto-App.
+
+### Umbenennung in PolkuSync, neues Symbol (2026-12-23, 20 Uhr)
+
+- Im Emulator geprüft: Die App heißt PolkuSync und trägt das gelbe Symbol
+  (Android-Seite "App-Info"); Bau, 37 Kern-Tests und Lint ohne neue Meldung.
+- Ohne die privaten Vergleichswerte (wie in einem fremden Klon) laufen die
+  Kern-Tests durch: 37 Tests, 17 davon übersprungen, keiner fehlgeschlagen.
+- Auf dem Testhandy über die alte Fassung installiert, die Daten blieben
+  (sechs Rohdateien). Dort noch nicht geöffnet und nicht durchgesehen.
+- Folge der Umbenennung: Kopien nach dem Abruf landen jetzt in
+  `Download/PolkuSync`; der alte Ordner `Download/Uhr-Export` bleibt liegen
+  und kann von Hand gelöscht werden. Das Log-Tag heißt `PolkuSync`
+  (`adb logcat -s PolkuSync`).

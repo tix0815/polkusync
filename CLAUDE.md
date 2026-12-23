@@ -76,7 +76,8 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   der Kern in Exportdateien schreibt (Marker, Tagesnamen, Datum). Neue Texte
   immer als solches Paar; Aufzählungen bekommen beide Namen als Felder, weil
   ein `tr` in einem statischen Wert beim Sprachwechsel stehen bliebe. Nur im
-  Emulator geprüft.
+  Emulator geprüft; der Stand ist auf dem Testhandy installiert, dort aber
+  noch nicht durchgesehen.
 - App-Name: PolkuSync (vom Nutzer am 2026-12-23 gewählt; "polku" ist finnisch
   für Pfad; davor hieß die App "Uhr-Export"). Der Name steht nur in
   res/values/strings.xml (`app_name`), im Code `App.name`; dazu passen
@@ -200,7 +201,8 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
 - Rohdaten (captures/) nie überschreiben; sie sind die Testbasis.
 - captures/ und exports/ enthalten Seriennummer bzw. GPS-Tracks: nicht
   veröffentlichen.
-- Das Repository ist öffentlich (GitHub, MIT-Lizenz, seit 2026-12-23). Deshalb
+- Das Repository ist öffentlich (https://github.com/tix0815/polkusync,
+  MIT-Lizenz, seit 2026-12-23). Deshalb
   nichts Persönliches in Code, Tests, Doku oder Commit-Texten: keine Namen,
   keine Orte, Zeiten, Kennungen oder Messwerte der eigenen Workouts, keine
   Geräte-Kennungen. Beispiele nur mit erfundenen Orten und Tagen. captures/,
