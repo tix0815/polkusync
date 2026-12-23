@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Der Name der App. Einzige Stelle: Symbol, Titelzeilen und Texte holen ihn von hier. -->
+    <string name="app_name" translatable="false">PolkuSync</string>
+    <string name="import_label">Import workout</string>
+</resources>

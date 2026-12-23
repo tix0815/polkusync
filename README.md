@@ -1,0 +1,97 @@
+# PolkuSync
+
+Workouts from a Suunto 9 Baro straight to your own devices over Bluetooth LE.
+No cloud, no account, no vendor app in between. *Polku* is Finnish for
+"path".
+
+PolkuSync is for people who know their way around GPS data: it shows tracks
+point by point, lets you analyse them, and exports them the way mapping and
+training tools expect.
+
+Not affiliated with or endorsed by Suunto. "Suunto" is a trademark of its
+owner and is used here only to say which watch this works with.
+
+## What is in here
+
+| Path | What |
+|---|---|
+| `android/` | The Android app (Kotlin, Jetpack Compose). Module `core` is plain Kotlin (protocol, decoders, export); module `app` adds Bluetooth, storage and the interface. |
+| `src/suunto/` | The same protocol as a command-line tool for macOS (Python, `bleak`). It is the reference: format changes go here first. |
+| `docs/protocol-notes.md` | Everything known about the protocol and what was verified on a real watch (German). |
+| `docs/feature-inventory.md` | What the vendor app can do, and what is in scope here (German). |
+
+## The app
+
+- Fetches every workout that is on the watch and not yet on the phone, as a
+  foreground service that keeps going with the screen off. The watch is only
+  ever read.
+- Overview with filters and a calendar; detail view with map, charts for
+  every recorded metric on a shared cursor, all statistics, GPS quality and
+  the raw values.
+- Export as GPX, KML, KMZ, GeoJSON, TCX, CSV, JSON or FIT: a section only,
+  a privacy zone around start and finish, simplification (Douglas-Peucker),
+  markers (start, finish, kilometres, highest point, pauses).
+- Several days as one tour in a single file, with a marker per day.
+- Every stage carries the place names of its start and finish and can be
+  given a name of its own.
+- Import of FIT files (single, several, or a ZIP).
+- Coordinates in decimal degrees, degrees-minutes, degrees-minutes-seconds
+  and UTM.
+- German and English. The app follows the device language and can be switched
+  per app in the Android settings.
+
+### Network access
+
+The app goes online for two things only, both optional:
+
+- map tiles from OpenStreetMap (cached on the device);
+- place names for start and finish, by reverse geocoding with Nominatim. This
+  sends the two coordinates, rounded to about 10 m, once per place. If a
+  workout starts at home, that is where you live. The public server has a
+  [usage policy](https://operations.osmfoundation.org/policies/nominatim/);
+  the app asks at most every 2.5 seconds and never twice for the same place,
+  and the server can be changed in the settings.
+
+### Status
+
+Version 0.2. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
+(Android 17), including in the background with the screen locked; the files
+written on the phone are byte-identical to those of the Mac tool. Most of the
+interface has so far only been checked in the emulator, and none of the
+exported files has been opened in third-party software yet. Other watch
+models are untested. Details and open questions: `docs/protocol-notes.md`.
+
+The watch keeps a single pairing. While it is paired with the vendor app it
+refuses this one, and the other way round.
+
+### Building
+
+    export JAVA_HOME=/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home
+    cd android
+    ./gradlew :core:test :app:assembleDebug     # needs SDK platform android-37.2
+    adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+Most tests in `android/core` compare the Kotlin code with the Python code on
+real recordings. Those recordings contain GPS tracks and a serial number and
+are not part of this repository; without them the tests that need them are
+skipped.
+
+## The command-line tool
+
+    uv run suunto scan      # find the watch, list services
+    uv run suunto list      # logbook entries on the watch
+    uv run suunto sync      # fetch what is missing, write GPX and FIT to exports/
+    uv run suunto info      # decode a fetched workout
+    uv run suunto export    # write GPX and FIT again from captures/
+
+Raw data lands in `captures/` and is never overwritten.
+
+## Credits
+
+The protocol knowledge comes from
+[harbour-suuntosync](https://github.com/jarnose/harbour-suuntosync) (MIT).
+See `THIRD-PARTY-NOTICES.md`.
+
+## License
+
+MIT, see `LICENSE`.

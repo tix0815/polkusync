@@ -1,0 +1,14 @@
+ref/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+# Rohdaten, Exporte und daraus erzeugte Vergleichswerte: GPS-Tracks und Seriennummer, bleiben lokal
+captures/
+exports/
+android/core/src/test/resources/golden.properties
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+android/.kotlin/

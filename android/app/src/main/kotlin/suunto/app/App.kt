@@ -1,0 +1,60 @@
+package suunto.app
+
+import android.app.Application
+import android.content.res.Configuration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import suunto.core.Texts
+
+/** Die wenigen Objekte, die es je App-Prozess genau einmal gibt. */
+class App : Application() {
+    lateinit var settings: Settings
+        private set
+    lateinit var library: Library
+        private set
+    lateinit var tiles: TileStore
+        private set
+    lateinit var importer: Importer
+        private set
+    lateinit var names: NameStore
+        private set
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        // Vor allem anderen: Sprache und Schreibweise für jeden Text, auch für die aus dem Kern.
+        Texts.use(resources.configuration.locales[0])
+        settings = Settings(this)
+        library = Library(this)
+        tiles = TileStore(this)
+        importer = Importer(this, library)
+        names = NameStore(this, settings, library)
+        scope.launch { library.refresh() }
+        // Neue Aufzeichnungen oder ein umgelegter Schalter: fehlende Ortsnamen nachschlagen.
+        scope.launch { library.summaries.collect { names.wake() } }
+        scope.launch { settings.placeLookup.collect { names.wake() } }
+    }
+
+    /** Sprachwechsel in den Android-Einstellungen: Texte neu wählen und fertige Texte verwerfen. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val before = Texts.locale
+        Texts.use(newConfig.locales[0])
+        if (Texts.locale != before) {
+            library.forgetLoaded()
+            names.wake()
+        }
+    }
+
+    companion object {
+        /** Der Name der App, wie er auch unter dem Symbol steht (res/values/strings.xml, einzige Stelle). */
+        val name: String get() = instance.getString(R.string.app_name)
+
+        lateinit var instance: App
+            private set
+    }
+}
