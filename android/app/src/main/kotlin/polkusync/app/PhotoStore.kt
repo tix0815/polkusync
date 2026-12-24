@@ -34,11 +34,12 @@ import polkusync.core.matchWorkout
  * @param nearMs sonst die Zeit des Fotos, das im Archiv davor lag: ein Anhaltspunkt für die Suche
  * @param startMs Start des Workouts, zu dem es gehört. Nicht die Kennung: Dasselbe Workout kann erst
  *   als Import und später von der Uhr kommen.
+ * @param unchecked automatisch zugeordnet und vom Nutzer noch nicht durchgesehen
  * @param aside vom Nutzer beiseitegelegt: gehört zu keinem Workout und soll nicht mehr nachfragen
  */
 data class Photo(
     val id: String, val extension: String, val name: String,
-    val timeMs: Long? = null, val nearMs: Long? = null, val startMs: Long? = null, val aside: Boolean = false,
+    val timeMs: Long? = null, val nearMs: Long? = null, val startMs: Long? = null, val aside: Boolean = false, val unchecked: Boolean = false,
 ) {
     fun belongsTo(workoutStartMs: Long) = startMs != null && abs(startMs - workoutStartMs) <= Library.SAME_START_MS
 }
@@ -63,7 +64,7 @@ class PhotoStore(private val context: Context) {
             mutex.withLock {
                 val id = MessageDigest.getInstance("SHA-256").digest(data).hex().take(24)
                 if (_photos.value.any { it.id == id }) {
-                    if (startMs != null) write(_photos.value.map { if (it.id == id) it.copy(startMs = startMs, aside = false) else it })
+                    if (startMs != null) write(_photos.value.map { if (it.id == id) it.copy(startMs = startMs, aside = false, unchecked = false) else it })
                     return@withLock PhotoOutcome.KNOWN
                 }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -86,9 +87,12 @@ class PhotoStore(private val context: Context) {
     }
 
     /** Ordnet Fotos je einem Workout zu: Kennung des Fotos zu Start des Workouts. */
-    suspend fun assign(starts: Map<String, Long>) = change(starts.keys) { it.copy(startMs = starts.getValue(it.id), aside = false) }
+    suspend fun assign(starts: Map<String, Long>, unchecked: Boolean = false) =
+        change(starts.keys) { it.copy(startMs = starts.getValue(it.id), aside = false, unchecked = unchecked) }
 
-    suspend fun release(id: String) = change(setOf(id)) { it.copy(startMs = null) }
+    suspend fun confirm(ids: Set<String>) = change(ids) { it.copy(unchecked = false) }
+
+    suspend fun release(id: String) = change(setOf(id)) { it.copy(startMs = null, unchecked = false) }
 
     suspend fun setAside(ids: Set<String>, aside: Boolean) = change(ids) { it.copy(aside = aside) }
 
@@ -109,7 +113,7 @@ class PhotoStore(private val context: Context) {
                 val o = array.getJSONObject(i)
                 Photo(
                     o.getString("id"), o.getString("extension"), o.getString("name"),
-                    o.time("time"), o.time("near"), o.time("start"), o.optBoolean("aside"),
+                    o.time("time"), o.time("near"), o.time("start"), o.optBoolean("aside"), o.optBoolean("unchecked"),
                 )
             }.filter { file(it).exists() }
         } catch (error: Exception) {
@@ -126,7 +130,7 @@ class PhotoStore(private val context: Context) {
             // put mit null lässt den Schlüssel weg.
             array.put(
                 JSONObject().put("id", p.id).put("extension", p.extension).put("name", p.name)
-                    .put("time", p.timeMs).put("near", p.nearMs).put("start", p.startMs).put("aside", p.aside),
+                    .put("time", p.timeMs).put("near", p.nearMs).put("start", p.startMs).put("aside", p.aside).put("unchecked", p.unchecked),
             )
         }
         val part = File(indexFile.path + ".part")
@@ -139,6 +143,10 @@ class PhotoStore(private val context: Context) {
 /** Fotos, zu denen es (noch) kein Workout gibt; auch solche, deren Workout gelöscht wurde. */
 fun unassigned(photos: List<Photo>, summaries: List<SessionSummary>): List<Photo> =
     photos.filter { photo -> summaries.none { photo.belongsTo(it.startMs) } }
+
+/** Fotos, bei denen der Nutzer noch etwas tun soll: zuordnen oder die automatische Zuordnung durchsehen. */
+fun toReview(photos: List<Photo>, summaries: List<SessionSummary>): Int =
+    unassigned(photos, summaries).count { !it.aside } + photos.count { photo -> photo.unchecked && summaries.any { photo.belongsTo(it.startMs) } }
 
 /** Vorschlag je Foto (Kennung zu Workout), wo die Zeit einen hergibt; mit [sureOnly] nur die eindeutigen. */
 fun suggestions(photos: List<Photo>, summaries: List<SessionSummary>, sureOnly: Boolean = false): Map<String, SessionSummary> {

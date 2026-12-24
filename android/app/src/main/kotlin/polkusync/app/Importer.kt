@@ -123,7 +123,7 @@ class ImportReport(val results: List<ImportResult>, val archive: ArchiveNotes? =
         if (a.photosNew > 0) {
             val open = a.photosNew - a.photosMatched
             out.add(
-                tr("${a.photosMatched} Fotos sind nach ihrer Zeit eindeutig einem Workout zugeordnet", "${a.photosMatched} photos clearly belong to a workout by their time and are assigned")
+                tr("${a.photosMatched} Fotos sind nach ihrer Zeit einem Workout zugeordnet", "${a.photosMatched} photos were assigned to a workout by their time")
                     + if (open > 0) tr(", $open warten auf deine Entscheidung.", ", $open are waiting for your decision.") else ".",
             )
         }
@@ -248,7 +248,7 @@ class Importer(private val context: Context, private val library: Library, priva
 
         // Nur neue Fotos: Was der Nutzer früher anders zugeordnet hat, bleibt.
         val matched = suggestions(photos.photos.value.filter { it.id in photosNew }, library.summaries.value.orEmpty(), sureOnly = true)
-        if (matched.isNotEmpty()) photos.assign(matched.mapValues { it.value.startMs })
+        if (matched.isNotEmpty()) photos.assign(matched.mapValues { it.value.startMs }, unchecked = true)
 
         // Zweiter Durchgang: Tracks für FIT-Dateien ohne Messreihen.
         val wanted = HashMap<String, String>()

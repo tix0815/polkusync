@@ -151,7 +151,9 @@ class WatchLink(private val context: Context, private val say: (String) -> Unit,
                 val record = result.scanRecord
                 val name = record?.deviceName ?: result.device.name ?: ""
                 val hasService = record?.serviceUuids?.any { it.uuid == SERVICE_UUID } == true
-                if (hasService || name.contains("suunto", ignoreCase = true)) found.complete(result.device)
+                if (hasService || name.contains("suunto", ignoreCase = true)) {
+                    if (found.complete(result.device)) watchName = name
+                }
             }
 
             override fun onScanFailed(errorCode: Int) {
@@ -166,6 +168,10 @@ class WatchLink(private val context: Context, private val say: (String) -> Unit,
             scanner.stopScan(scan)
         }
     }
+
+    /** Der Name, unter dem sich die Uhr meldet; null, solange keine gefunden ist. */
+    var watchName: String? = null
+        private set
 
     /** Verbinden, Services suchen, Notify abonnieren. */
     suspend fun connect(device: BluetoothDevice) {

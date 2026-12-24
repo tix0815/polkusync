@@ -43,7 +43,7 @@ owner and is used here only to say which watch this works with.
 - Every stage carries the place names of its start and finish and can be
   given a name of its own.
 - Import of FIT files (single, several, or a ZIP).
-- Moving over from the vendor app (after 0.3, not released yet): the app
+- Moving over from the vendor app: the app
   reads the account data export you can request there (a ZIP) as a file,
   without going online. It takes over every workout, the daily activity,
   resources and sleep, adds nothing twice, lets data read from the watch take
@@ -52,7 +52,7 @@ owner and is used here only to say which watch this works with.
   are stored but not shown yet.
 - Photos per workout: from the import or from your gallery, also as the
   background of a shared picture.
-- Health tab (after 0.3, not released yet): steps, active energy and heart
+- Health tab: steps, active energy and heart
   rate from the watch's ten-minute blocks, and sleep (duration, deep sleep,
   quality, heart rate, time awake, sleep times and how regular they are), per
   day and as trends over a week, four weeks, six months and a year. Reading
@@ -61,17 +61,19 @@ owner and is used here only to say which watch this works with.
   no sleep stages, so there are none to show.
 - Sets the watch's time and time zone on every sync and renews its GPS
   assistance data (predicted satellite orbits for a faster fix), both the way
-  the vendor app does it (after 0.3, not released yet). Setting the time has
-  run against the watch once; the upload of the GPS data has not yet.
+  the vendor app does it. Setting the time has
+  run against the watch; the upload of the GPS data has not yet and is
+  therefore off until you switch it on.
 - Writes to the watch in three places only, each exactly as recorded from the
   vendor app and each with its own switch: the time, the GPS assistance data,
   and deleting the temporary file the watch creates when asked for sleep.
-- Share as picture (after 0.3, not released yet): six designs for a workout
+  Only the Suunto 9 Baro is written to; on other models all three are skipped.
+- Share as picture: six designs for a workout
   (map, track coloured by speed, poster, night, story, transparent sticker) and
   three for a trip of several days in one picture. Eight aspect ratios from
   9:16 to 16:9, your own photo as background (HEIC works) with a free crop,
-  adjustable track size, optional tint behind the text. Title, up to ten figures, base map and a privacy zone
-  are selectable.
+  adjustable track size, optional tint behind the text. Title, up to ten
+  figures, base map and a privacy zone are selectable.
 - Coordinates in decimal degrees, degrees-minutes, degrees-minutes-seconds
   and UTM.
 - German and English. The app follows the device language and can be switched
@@ -100,16 +102,17 @@ The app goes online for three things only, all optional:
 
 ### Status
 
-Version 0.3. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
+Version 0.4. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
 (Android 17), including in the background with the screen locked; the files
 written on the phone are byte-identical to those of the Mac tool. Most of the
 interface has so far only been checked in the emulator, and none of the
 exported files has been opened in third-party software yet. Other watch
 models are untested. Details and open questions: `docs/protocol-notes.md`.
 
-Setting the clock is so far limited to the one case recorded from the vendor
-app: a time zone with daylight saving time, during standard time. In any other
-case the app leaves the clock alone and says so in the sync result.
+Setting the clock is limited to time zones with daylight saving time. Recorded
+from the vendor app, and run at the watch, is standard time only; in summer the
+value follows the watch's own field names and the app checks the result. In
+other time zones it leaves the clock alone and says so in the sync result.
 
 The watch keeps a single pairing. While it is paired with the vendor app it
 refuses this one, and the other way round.

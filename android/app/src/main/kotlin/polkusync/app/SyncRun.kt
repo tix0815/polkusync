@@ -26,6 +26,7 @@ import polkusync.core.WhiteboardException
 import polkusync.core.exportWorkout
 import polkusync.core.gnssIsStale
 import polkusync.core.gnssPlan
+import polkusync.core.writesKnownFor
 import polkusync.core.pullActivity
 import polkusync.core.pullEntries
 import polkusync.core.decodeSleep
@@ -145,6 +146,9 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
     private var sleepNote: String? = null
     private var clockNote: String? = null
     private var gnssNote: String? = null
+
+    /** Geschrieben wird nur auf das Modell, an dem die Schreibzugriffe mitgeschnitten sind. */
+    private var mayWrite = false
 
     private fun say(text: String) = output.line(text)
 
@@ -381,9 +385,14 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
      * Nur die GPS-Hilfsdaten, vom Nutzer in den Einstellungen ausgelöst. Kein Abruf: Weder Logbuch
      * noch Gesundheit werden gelesen, die Uhrzeit wird nicht gestellt, exportiert wird nichts.
      */
+    private fun otherModel() = tr(
+        "Schlaf, Uhrzeit und GPS-Hilfsdaten ausgelassen: Dafür müsste die App auf die Uhr schreiben, und das ist nur an der Suunto 9 Baro erprobt.",
+        "Sleep, time and GPS assistance data left out: for these the app would have to write to the watch, which is tried out on the Suunto 9 Baro only.",
+    )
+
     private suspend fun gnssRun(): String {
         say(tr("GPS-Hilfsdaten jetzt erneuern: Sie werden auch geschrieben, wenn die Uhr ihren Stand für aktuell hält. Sonst wird nichts gelesen und nichts geschrieben.", "Renew GPS assistance data now: it is written even if the watch considers its data current. Nothing else is read or written."))
-        return withWatch("gps") { whiteboard -> updateGnss(whiteboard, force = true) }
+        return withWatch("gps") { whiteboard -> if (mayWrite) updateGnss(whiteboard, force = true) else otherModel().also { say(it) } }
     }
 
     private suspend fun verifyRun(): String {
@@ -455,6 +464,7 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
             val whiteboard = Whiteboard(link) { trace.note(it) }
             link.onNotify = whiteboard::onNotify
             link.connect(device)
+            mayWrite = writesKnownFor(link.watchName) || writesKnownFor(device.name)
             return link.whileConnected {
                 whiteboard.start()
                 say(tr("Verbunden, Handshake beantwortet.", "Connected, handshake answered."))
@@ -508,10 +518,14 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
                 val pulled = pullEntries(whiteboard, entries, entries.map { it.id }, target, listener)
                 if (!verify && App.instance.settings.health.value) pullHealth(whiteboard)
                 // Der Schlaf endet mit einem Schreibzugriff: Die Datei, die die Uhr dafür anlegt, wird gelöscht.
-                if (!verify && App.instance.settings.health.value && App.instance.settings.sleep.value) pullSleep(whiteboard)
+                if (!verify && !mayWrite && listOf(App.instance.settings.sleep, App.instance.settings.setClock, App.instance.settings.gnss).any { it.value }) {
+                    clockNote = otherModel()
+                    say(clockNote!!)
+                }
+                if (!verify && mayWrite && App.instance.settings.health.value && App.instance.settings.sleep.value) pullSleep(whiteboard)
                 // Erst nach allem Lesen: die beiden übrigen Schreibzugriffe.
-                if (!verify && App.instance.settings.setClock.value) setClock(whiteboard)
-                if (!verify && App.instance.settings.gnss.value) updateGnss(whiteboard)
+                if (!verify && mayWrite && App.instance.settings.setClock.value) setClock(whiteboard)
+                if (!verify && mayWrite && App.instance.settings.gnss.value) updateGnss(whiteboard)
                 entries.size to pulled
         }
 

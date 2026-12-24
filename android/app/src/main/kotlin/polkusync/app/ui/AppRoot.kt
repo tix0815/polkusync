@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -70,7 +72,7 @@ import polkusync.app.SyncMode
 import polkusync.app.SyncService
 import polkusync.app.SyncSnapshot
 import polkusync.app.SyncState
-import polkusync.app.unassigned
+import polkusync.app.toReview
 import polkusync.core.SportGroup
 import polkusync.core.tr
 
@@ -247,7 +249,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
 
     if (showSync) {
         ModalBottomSheet(onDismissRequest = { showSync = false }) {
-            SyncPanel(sync, onStart = ::requestSync)
+            SyncPanel(sync, onStart = { requestSync(modeNext) }, onClose = { showSync = false })
         }
     }
 
@@ -268,14 +270,14 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
 
     report?.let { done ->
         val single = done.results.singleOrNull()?.takeIf { it.id != null }
-        val waiting = (done.archive?.photos ?: 0) > 0 && unassigned(photos, summaries.orEmpty()).any { !it.aside }
+        val waiting = (done.archive?.photos ?: 0) > 0 && toReview(photos, summaries.orEmpty()) > 0
         AlertDialog(
             onDismissRequest = { report = null },
             confirmButton = {
                 TextButton(onClick = {
                     report = null
                     if (waiting) showPhotos = true else single?.id?.let { showSettings = false; open(it) }
-                }) { Text(if (waiting) tr("Fotos zuordnen", "Assign photos") else if (single != null) tr("Anzeigen", "Show") else "OK") }
+                }) { Text(if (waiting) tr("Fotos durchsehen", "Review photos") else if (single != null) tr("Anzeigen", "Show") else "OK") }
             },
             dismissButton = if (single != null || waiting) ({ TextButton(onClick = { report = null }) { Text(tr("Schließen", "Close")) } }) else null,
             title = { Text("Import") },
@@ -302,7 +304,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
 
 /** Stand und Protokoll des Abrufs. */
 @Composable
-fun SyncPanel(sync: SyncSnapshot, onStart: () -> Unit) {
+fun SyncPanel(sync: SyncSnapshot, onStart: () -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
         Text(tr("Abruf von der Uhr", "Sync from the watch"), style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(12.dp))
@@ -341,8 +343,15 @@ fun SyncPanel(sync: SyncSnapshot, onStart: () -> Unit) {
             }
         }
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onStart, enabled = !sync.running, modifier = Modifier.fillMaxWidth()) {
-            Text(if (sync.running) tr("Abruf läuft …", "Sync running …") else tr("Jetzt synchronisieren", "Sync now"))
+        // Der große Knopf ist immer der nächste sinnvolle Schritt; schließen lässt sich das Fenster in jedem Zustand.
+        when {
+            sync.running -> OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(tr("Im Hintergrund weiterlaufen lassen", "Continue in the background")) }
+            sync.error != null -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text(tr("Schließen", "Close")) }
+                Button(onClick = onStart, modifier = Modifier.weight(1f)) { Text(tr("Nochmal versuchen", "Try again")) }
+            }
+            sync.result != null -> Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(tr("Fertig", "Done")) }
+            else -> Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text(tr("Jetzt synchronisieren", "Sync now")) }
         }
     }
 }

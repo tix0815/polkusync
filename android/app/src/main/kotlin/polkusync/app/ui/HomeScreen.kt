@@ -61,10 +61,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.YearMonth
 import polkusync.app.App
+import polkusync.app.Photo
+import polkusync.app.toReview
 import polkusync.app.unassigned
 import polkusync.app.SyncSnapshot
 import polkusync.core.SessionSummary
@@ -92,9 +95,9 @@ fun HomeScreen(
     var calendar by rememberSaveable { mutableStateOf(false) }
     val names by App.instance.names.names.collectAsState()
     val photos by App.instance.photos.photos.collectAsState()
-    val photoCounts = remember(photos, summaries) { summaries.orEmpty().associate { s -> s.id to photos.count { it.belongsTo(s.startMs) } } }
+    val photosOf = remember(photos, summaries) { summaries.orEmpty().associate { s -> s.id to photos.filter { it.belongsTo(s.startMs) } } }
     val loose = remember(photos, summaries) { unassigned(photos, summaries.orEmpty()) }
-    val waiting = loose.count { !it.aside }
+    val waiting = remember(photos, summaries) { toReview(photos, summaries.orEmpty()) }
     // Mehrfachauswahl: mehrere Tage als eine Tour exportieren.
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -112,7 +115,7 @@ fun HomeScreen(
             summary = summary,
             title = names[summary.id]?.title(summary.sport.label) ?: summary.sport.label,
             route = names[summary.id]?.let { n -> n.route?.takeIf { n.custom != null } },
-            photos = photoCounts[summary.id] ?: 0,
+            photos = photosOf[summary.id].orEmpty(),
             selected = if (selecting) summary.id in selectedIds else null,
             onClick = { if (selecting) toggle(summary.id) else onOpen(summary.id) },
             onLongClick = {
@@ -169,8 +172,8 @@ fun HomeScreen(
                             onClick = { more = false; selecting = true },
                         )
                         DropdownMenuItem(text = { Text(tr("Dateien importieren (FIT, ZIP)", "Import files (FIT, ZIP)")) }, onClick = { more = false; onImport() })
-                        if (loose.isNotEmpty()) {
-                            DropdownMenuItem(text = { Text(tr("Fotos zuordnen", "Assign photos")) }, onClick = { more = false; onPhotos() })
+                        if (loose.isNotEmpty() || waiting > 0) {
+                            DropdownMenuItem(text = { Text(tr("Fotos durchsehen", "Review photos")) }, onClick = { more = false; onPhotos() })
                         }
                     }
                 },
@@ -211,8 +214,8 @@ fun HomeScreen(
                                 Icon(AppIcons.Picture, null, Modifier.size(20.dp))
                                 Spacer(Modifier.width(12.dp))
                                 Text(
-                                    if (waiting == 1) tr("1 Foto wartet auf sein Workout", "1 photo is waiting for its workout")
-                                    else tr("$waiting Fotos warten auf ihr Workout", "$waiting photos are waiting for their workout"),
+                                    if (waiting == 1) tr("1 Foto durchsehen", "Review 1 photo")
+                                    else tr("$waiting Fotos durchsehen", "Review $waiting photos"),
                                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Icon(AppIcons.ChevronRight, null)
@@ -429,7 +432,7 @@ private fun WorkoutRow(
     title: String,
     /** Orte von Start und Ziel, wenn sie nicht schon im Titel stehen. */
     route: String?,
-    photos: Int,
+    photos: List<Photo>,
     /** null: es wird gerade nichts ausgewählt. */
     selected: Boolean?,
     onClick: () -> Unit,
@@ -450,7 +453,16 @@ private fun WorkoutRow(
                 Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (summary.outline.size >= 4) {
+                val cover = photos.firstOrNull()
+                if (cover != null) PhotoCover(cover, Modifier.fillMaxSize())
+                if (cover != null) {
+                    // Auf dem Foto: leicht abgedunkelt, die Spur weiß mit dunklem Saum. Die Sportart steht neben dem Titel.
+                    if (summary.outline.size >= 4) {
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+                        Outline(summary.outline, Color.Black.copy(alpha = 0.45f), Modifier.fillMaxSize().padding(9.dp), 4.5.dp)
+                        Outline(summary.outline, Color.White, Modifier.fillMaxSize().padding(9.dp))
+                    }
+                } else if (summary.outline.size >= 4) {
                     Outline(summary.outline, color, Modifier.fillMaxSize().padding(9.dp))
                 } else {
                     Icon(AppIcons.sport(summary.sport.group), null, Modifier.size(28.dp), tint = color)
@@ -495,11 +507,11 @@ private fun WorkoutRow(
                     summary.stats[Stat.DURATION]?.let { Figure(duration(it)) }
                     summary.stats[Stat.ASCENT]?.takeIf { it >= 1 }?.let { Figure("↑ ${meters(it)}") }
                     summary.stats[Stat.HR_AVG]?.let { Figure("♥\uFE0E ${number(it)}") }
-                    if (photos > 0) {
+                    if (photos.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(AppIcons.Picture, tr("Fotos", "Photos"), Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(3.dp))
-                            Figure("$photos")
+                            Figure("${photos.size}")
                         }
                     }
                 }
@@ -515,7 +527,7 @@ private fun Figure(text: String) {
 
 /** Die vereinfachte Spur als kleine Zeichnung. */
 @Composable
-fun Outline(points: FloatArray, color: Color, modifier: Modifier = Modifier) {
+fun Outline(points: FloatArray, color: Color, modifier: Modifier = Modifier, width: Dp = 2.dp) {
     Canvas(modifier) {
         val path = Path()
         var pen = false
@@ -531,7 +543,7 @@ fun Outline(points: FloatArray, color: Color, modifier: Modifier = Modifier) {
             }
             i += 2
         }
-        drawPath(path, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, color, style = Stroke(width = width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

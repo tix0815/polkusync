@@ -292,9 +292,12 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Ablage: app/PhotoStore.kt, Dateien unverändert in files/photos, Zuordnung
   über den Start des Workouts in files/photos.json. In der Detailansicht:
   Fotos ansehen, aus der Galerie hinzufügen, umhängen, löschen, als
-  Hintergrund des Teilen-Bilds nehmen. Geprüft mit Tests und im Emulator am
-  echten Archiv (zweiter Import über einen vorhandenen Bestand). **Am Handy
-  installiert, dort ist der Foto-Import noch nicht gelaufen.**
+  Hintergrund des Teilen-Bilds nehmen. In der Übersicht liegt das erste
+  Foto hinter der kleinen Spur. Geprüft mit Tests und im Emulator am
+  echten Archiv (zweiter Import über einen vorhandenen Bestand). Am Handy am
+  2026-12-24 gelaufen: alle Fotos und Routen vollständig und bytegleich mit
+  dem Archiv. Schwäche der Zuordnung: Gesammelt hochgeladene ältere Fotos
+  landen beim Workout des Tages, an dem sie hochgeladen wurden.
   Der Nutzer gibt die App erst weiter (Release 0.4), wenn der Import samt
   Fotos fertig ist: Der Bekannte soll ihn nur einmal machen müssen.
 - Teilen-Bild (2026-12-24, nachmittags; Arbeitsstand nach 0.3): Bild-Symbol in
@@ -322,6 +325,19 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   großes HEIC vereinzelt falsch dekodiert (Kante im Bild); auf dem Handy
   waren zwölf Durchläufe fehlerfrei. **Am Handy installiert, dort nicht
   durchgesehen.**
+- Version 0.4 (2026-12-24, abends, GitHub-Release `v0.4`, versionCode 4, 122
+  Tests): alles seit 0.3. Zuletzt dazu gekommen: Durchsicht der automatisch
+  zugeordneten Fotos nach dem Import (`Photo.unchecked`); das
+  Synchronisieren-Fenster endet mit "Fertig" bzw. "Nochmal versuchen" und
+  "Schließen"; Schreibsperre für andere Modelle (core/WatchModel.kt,
+  `writesKnownFor`: nur Namen der Form "Suunto 9 <Nummer>"; an anderen Uhren
+  entfallen Schlaf, Uhrzeit und GPS-Hilfsdaten mit Hinweis); GPS-Hilfsdaten
+  von sich aus **aus**, bis PolkuSync sie einmal geschrieben hat, danach
+  wieder einschalten (Settings.kt, Text in SettingsScreen.kt, README). Die
+  Release-Fassung ist im Emulator gelaufen: Update von 0.3 mit Bestand und
+  der ganze Import des Konto-Archivs (33 s). An der Uhr lief sie nicht, die
+  Modellsperre auch nicht. Die Protokolle in files/logs werden nach Alter
+  aufgeräumt (vorher nach Name, dabei flogen "gps-" zuerst).
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
@@ -335,7 +351,7 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   als drei Tage ist, sonst über den Knopf "Jetzt erneuern"); der Import des
   Konto-Exports am Handy (Zahl der Workouts mit der Suunto-App vergleichen,
   Gesundheitsansicht über Jahre, Ortsnamen nach einem großen Import) und
-  daraus noch der Foto-Import am Handy, eine Anzeige der Routen und die Zusatzfelder der FIT-Dateien
+  daraus noch eine Anzeige der Routen und die Zusatzfelder der FIT-Dateien
   (Beschreibung, Gefühl, Erholungszeit); das Teilen-Bild am Handy ansehen; die
   Tests für mehr als zwei Workouts; im Tempo-Diagramm der Cursor und der Zoom am
   Handy; eine absichtlich verstellte Uhr stellen; die
@@ -343,11 +359,9 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   mit der Uhr vergleichen; Blöcke, die die Uhr mit falschem Datum gestempelt
   hat (die Uhr hält rund 1150 Blöcke Tagesaktivität, mehr gibt sie auch der
   Suunto-App nicht);
-  Uhrzeit in der Sommerzeit; ein langer Abruf im Akkubetrieb (bisher nur am Kabel und
+  Uhrzeit in der Sommerzeit; die Schreibsperre an einem anderen Modell; ein langer Abruf im Akkubetrieb (bisher nur am Kabel und
   mit zwei Workouts); die übrige Oberfläche am Handy durchsehen (Export,
-  Tour, Import, englische Texte); die Release-Fassung 0.3 ist nur auf
-  Signatur und Kennung geprüft, nie gestartet, und das Update von 0.2 auf 0.3
-  ist ungetestet; keine exportierte Datei in einem fremden Programm
+  Tour, Import, englische Texte); keine exportierte Datei in einem fremden Programm
   geöffnet; Routenplanung fehlt.
 - Python bleibt die Referenz: Änderungen am Format zuerst dort, dann
   `uv run --with garmin-fit-sdk python android/core/src/test/make_golden.py`
@@ -364,8 +378,8 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Alias und Kennwort stehen in `~/.android/polkusync-release.properties`
   (beides außerhalb des Repositorys, am 2026-12-23 erzeugt). Den Schlüssel nie
   neu erzeugen oder überschreiben: ohne ihn lassen sich installierte Fassungen
-  nicht mehr aktualisieren. Veröffentlicht als GitHub-Releases `v0.2` und
-  `v0.3`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
+  nicht mehr aktualisieren. Veröffentlicht als GitHub-Releases `v0.2`,
+  `v0.3` und `v0.4`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
   läuft weiter die Debug-Fassung (für `run-as`); beide Fassungen haben
   dieselbe Kennung und verschiedene Signaturen, lassen sich also nicht
   übereinander installieren.

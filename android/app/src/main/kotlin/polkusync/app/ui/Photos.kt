@@ -97,6 +97,10 @@ private fun PhotoImage(photo: Photo, edge: Int, scale: ContentScale, modifier: M
     if (shown != null) Image(shown, tr("Foto", "Photo"), modifier, contentScale = scale) else Box(modifier)
 }
 
+/** Ein Foto als Hintergrund einer kleinen Vorschau. */
+@Composable
+fun PhotoCover(photo: Photo, modifier: Modifier) = PhotoImage(photo, THUMB_EDGE, ContentScale.Crop, modifier)
+
 @Composable
 fun PhotoThumb(photo: Photo, size: Dp, onClick: () -> Unit) {
     PhotoImage(
@@ -144,10 +148,10 @@ fun PhotoViewer(photos: List<Photo>, startId: String, onShare: ((Photo) -> Unit)
                 }
             }
         }
-        if (photo.startMs == null) {
+        if (photo.startMs == null || photo.unchecked) {
             // Zuordnen, und das nächste Foto rückt nach.
             Button(onClick = { choosing = photo }, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp)) {
-                Text(tr("Workout wählen", "Choose workout"))
+                Text(if (photo.unchecked) tr("Anderes Workout", "Other workout") else tr("Workout wählen", "Choose workout"))
             }
         }
     }
@@ -213,7 +217,8 @@ private fun WorkoutLine(summary: SessionSummary, title: String) {
     }
 }
 
-private class PhotoGroup(val key: String, val photos: List<Photo>, val workout: SessionSummary?)
+/** @param done schon automatisch zugeordnet, nur noch durchzusehen */
+private class PhotoGroup(val key: String, val photos: List<Photo>, val workout: SessionSummary?, val done: Boolean = false)
 
 /** Mit Vorschlag je Workout eine Gruppe; ohne Vorschlag gehören Fotos zusammen, zwischen denen weniger als sechs Stunden liegen. */
 private fun groupsOf(open: List<Photo>, proposed: Map<String, SessionSummary>): List<PhotoGroup> {
@@ -248,6 +253,9 @@ fun PhotosScreen(onBack: () -> Unit) {
     val aside = all.filter { it.aside }
     val proposed = remember(all, summaries) { suggestions(all, summaries) }
     val groups = remember(open, proposed) { groupsOf(open, proposed) }
+    val matched = remember(photos, summaries) {
+        summaries.mapNotNull { s -> photos.filter { it.unchecked && it.belongsTo(s.startMs) }.takeIf { it.isNotEmpty() }?.let { PhotoGroup("+${s.id}", it.sortedBy { p -> p.timeMs }, s, done = true) } }
+    }
     val withProposal = open.filter { it.id in proposed }
     var choosing by remember { mutableStateOf<PhotoGroup?>(null) }
     var viewing by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
@@ -260,7 +268,7 @@ fun PhotosScreen(onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column {
             TopAppBar(
-                title = { Text(tr("Fotos zuordnen", "Assign photos")) },
+                title = { Text(tr("Fotos durchsehen", "Review photos")) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, tr("Zurück", "Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -268,7 +276,7 @@ fun PhotosScreen(onBack: () -> Unit) {
                 item(key = "intro") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
-                            if (open.isEmpty()) tr("Alle Fotos sind zugeordnet.", "All photos are assigned.")
+                            if (open.isEmpty()) (if (matched.isEmpty()) tr("Nichts mehr zu tun.", "Nothing left to do.") else tr("Alle Fotos sind zugeordnet, bitte sieh sie noch kurz durch.", "All photos are assigned, please have a quick look at them."))
                             else tr(
                                 "Bei diesen Fotos ist nach der Zeit nicht eindeutig, zu welchem Workout sie gehören. Tippe ein Foto an, um es groß zu sehen oder einzeln zuzuordnen.",
                                 "For these photos the time does not clearly tell which workout they belong to. Tap a photo to see it large or to assign it on its own.",
@@ -283,7 +291,23 @@ fun PhotosScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-                items(groups, key = { it.key }) { group ->
+                items(groups + matched, key = { it.key }) { group ->
+                    if (group === matched.firstOrNull()) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            Text(tr("Automatisch zugeordnet", "Assigned automatically"), style = MaterialTheme.typography.titleLarge)
+                            OptionNote(
+                                tr(
+                                    "Die Zeit im Archiv ist oft die des Hochladens. Fotos, die später nachgeladen wurden, können deshalb beim falschen Workout sitzen.",
+                                    "The time in the archive is often that of the upload. Photos added later can therefore sit with the wrong workout.",
+                                ),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            val count = matched.sumOf { it.photos.size }
+                            Button(onClick = { scope.launch { app.photos.confirm(matched.flatMap { it.photos }.map { it.id }.toSet()) } }, modifier = Modifier.fillMaxWidth()) {
+                                Text(tr("Alle passen ($count)", "All correct ($count)"))
+                            }
+                        }
+                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -313,13 +337,16 @@ fun PhotosScreen(onBack: () -> Unit) {
                             }
                             Spacer(Modifier.height(10.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (workout != null) {
+                                if (group.done) {
+                                    OutlinedButton(onClick = { scope.launch { app.photos.confirm(group.photos.map { it.id }.toSet()) } }) { Text(tr("Passt", "Correct")) }
+                                    TextButton(onClick = { choosing = group }) { Text(tr("Ändern", "Change")) }
+                                } else if (workout != null) {
                                     Button(onClick = { accept(group.photos) }) { Text(tr("Übernehmen", "Accept")) }
                                     TextButton(onClick = { choosing = group }) { Text(tr("Ändern", "Change")) }
                                 } else {
                                     OutlinedButton(onClick = { choosing = group }) { Text(if (group.photos.size > 1) tr("Alle einem Workout", "All to one workout") else tr("Workout wählen", "Choose workout")) }
                                 }
-                                TextButton(onClick = { scope.launch { app.photos.setAside(group.photos.map { it.id }.toSet(), true) } }) { Text(tr("Beiseitelegen", "Set aside")) }
+                                if (!group.done) TextButton(onClick = { scope.launch { app.photos.setAside(group.photos.map { it.id }.toSet(), true) } }) { Text(tr("Beiseitelegen", "Set aside")) }
                             }
                         }
                     }
@@ -335,7 +362,7 @@ fun PhotosScreen(onBack: () -> Unit) {
             }
         }
         viewing?.let { (ids, start) ->
-            val shown = photos.filter { it.id in ids && it in all }
+            val shown = photos.filter { it.id in ids && (it in all || it.unchecked) }
             if (shown.isEmpty()) viewing = null else PhotoViewer(shown, start, onShare = null, onBack = { viewing = null })
         }
     }

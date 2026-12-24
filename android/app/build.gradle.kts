@@ -26,8 +26,8 @@ android {
         applicationId = "local.polkusync.export"
         minSdk = 33 // Bluetooth-API mit Wert im Callback, keine Standort-Berechtigung nötig
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
 
     signingConfigs {

@@ -18,7 +18,7 @@ class Trace(dir: File, label: String) {
 
     init {
         dir.mkdirs()
-        dir.listFiles { f -> f.name.endsWith(".jsonl") }?.sortedBy { it.name }?.dropLast(4)?.forEach { it.delete() }
+        dir.listFiles { f -> f.name.endsWith(".jsonl") }?.sortedBy { it.lastModified() }?.dropLast(4)?.forEach { it.delete() }
         file = File(dir, "$label-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.jsonl")
         writer = file.bufferedWriter()
     }
