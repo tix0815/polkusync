@@ -213,8 +213,7 @@ class Settings(context: Context) {
      * laden und unverändert auf die Uhr schreiben. Der zweite Schreibzugriff und der dritte
      * Netzzugriff der App.
      */
-    // Von sich aus aus, bis das Schreiben einmal an der Uhr gelaufen ist.
-    private val _gnss = MutableStateFlow(prefs.getBoolean("gnss", false))
+    private val _gnss = MutableStateFlow(prefs.getBoolean("gnss", true))
     val gnss: StateFlow<Boolean> = _gnss
 
     fun setGnss(on: Boolean) {

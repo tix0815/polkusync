@@ -12,6 +12,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import polkusync.core.ClockOutcome
 import polkusync.core.GnssPlan
@@ -105,6 +106,9 @@ private const val HEALTH_FIRST_DAYS = 30L
  * eines Abrufs kann noch unfertig gewesen sein; so wird er noch einmal gelesen und ersetzt.
  */
 private const val HEALTH_REREAD_MS = 20 * 60_000L
+
+/** So lange wartet die App nach dem Schreiben darauf, dass die Uhr einen Stand nennt (Annahme; gesehen ist nur "N/A" nach 0,3 s). */
+private const val GNSS_SETTLE_MS = 60_000L
 
 /** Was ein Lauf an der Uhr tun soll. */
 enum class SyncMode {
@@ -367,9 +371,18 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
                 }
             }
             val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
-            val after = readGnssState(whiteboard)
+            // Die Uhr quittiert das Laden mit 202 und arbeitet danach noch: Gleich nach dem Schreiben meldet sie "N/A".
+            status(tr("Die Uhr übernimmt die GPS-Hilfsdaten …", "The watch is taking over the GPS assistance data …"))
+            var after = readGnssState(whiteboard)
+            val deadline = SystemClock.elapsedRealtime() + GNSS_SETTLE_MS
+            while (after.date == "N/A" && SystemClock.elapsedRealtime() < deadline) {
+                delay(5_000)
+                after = readGnssState(whiteboard)
+            }
             gnssNote = if (gnssIsStale(after.date, LocalDate.now(ZoneOffset.UTC)) == false) {
                 tr("GPS-Hilfsdaten erneuert (Stand ${after.date?.take(10)}).", "GPS assistance data renewed (date ${after.date?.take(10)}).")
+            } else if (after.date == "N/A") {
+                tr("GPS-Hilfsdaten geschrieben und von der Uhr angenommen; sie nennt aber noch keinen Stand. Der nächste Abruf sieht wieder nach.", "GPS assistance data written and accepted by the watch, but it reports no date yet. The next sync checks again.")
             } else {
                 tr("GPS-Hilfsdaten geschrieben, aber die Uhr meldet danach den Stand ${after.date}.", "GPS assistance data written, but afterwards the watch reports the date ${after.date}.")
             }
@@ -385,6 +398,16 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
      * Nur die GPS-Hilfsdaten, vom Nutzer in den Einstellungen ausgelöst. Kein Abruf: Weder Logbuch
      * noch Gesundheit werden gelesen, die Uhrzeit wird nicht gestellt, exportiert wird nichts.
      */
+    /** Nur lesen: der Stand der GPS-Hilfsdaten fürs Protokoll, wenn das Erneuern ausgeschaltet ist. */
+    private suspend fun reportGnss(whiteboard: Whiteboard) {
+        try {
+            val date = readGnssState(whiteboard).date ?: return
+            say(if (date == "N/A") tr("GPS-Hilfsdaten der Uhr: kein Stand (N/A).", "GPS assistance data on the watch: no date (N/A).") else tr("GPS-Hilfsdaten der Uhr: Stand ${date.take(10)}.", "GPS assistance data on the watch: date ${date.take(10)}."))
+        } catch (error: WhiteboardException) {
+            say(tr("GPS-Hilfsdaten: Stand nicht gelesen: ${error.message}", "GPS assistance data: date not read: ${error.message}"))
+        }
+    }
+
     private fun otherModel() = tr(
         "Schlaf, Uhrzeit und GPS-Hilfsdaten ausgelassen: Dafür müsste die App auf die Uhr schreiben, und das ist nur an der Suunto 9 Baro erprobt.",
         "Sleep, time and GPS assistance data left out: for these the app would have to write to the watch, which is tried out on the Suunto 9 Baro only.",
@@ -526,6 +549,7 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
                 // Erst nach allem Lesen: die beiden übrigen Schreibzugriffe.
                 if (!verify && mayWrite && App.instance.settings.setClock.value) setClock(whiteboard)
                 if (!verify && mayWrite && App.instance.settings.gnss.value) updateGnss(whiteboard)
+                if (!verify && mayWrite && !App.instance.settings.gnss.value) reportGnss(whiteboard)
                 entries.size to pulled
         }
 

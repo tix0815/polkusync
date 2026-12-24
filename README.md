@@ -62,8 +62,8 @@ owner and is used here only to say which watch this works with.
 - Sets the watch's time and time zone on every sync and renews its GPS
   assistance data (predicted satellite orbits for a faster fix), both the way
   the vendor app does it. Setting the time has
-  run against the watch; the upload of the GPS data has not yet and is
-  therefore off until you switch it on.
+  run against the watch repeatedly, the upload of the GPS data once (in 0.4 it
+  is off until you switch it on).
 - Writes to the watch in three places only, each exactly as recorded from the
   vendor app and each with its own switch: the time, the GPS assistance data,
   and deleting the temporary file the watch creates when asked for sleep.
@@ -102,7 +102,7 @@ The app goes online for three things only, all optional:
 
 ### Status
 
-Version 0.4. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
+Version 0.4.1. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
 (Android 17), including in the background with the screen locked; the files
 written on the phone are byte-identical to those of the Mac tool. Most of the
 interface has so far only been checked in the emulator, and none of the

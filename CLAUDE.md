@@ -224,8 +224,9 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Das Stellen der Uhrzeit ist am 2026-12-24 einmal an der Uhr gelaufen
   (Normalzeit, die Uhr ging 1 s nach): Sie nahm den Wert an und meldete ihn
   zurück, ihr Versatz stimmte. Der Stand der GPS-Hilfsdaten wurde dabei
-  gelesen (aktuell). **Geschrieben hat PolkuSync die GPS-Hilfsdaten noch
-  nie**, und eine wirklich falsch gehende Uhr hat es noch nicht gestellt. Die
+  gelesen (aktuell). **Geschrieben hat PolkuSync die GPS-Hilfsdaten
+  einmal** (abends, von Hand; bytegleich und von der Uhr angenommen, beim
+  nächsten Abruf nannte sie wieder das Datum; Notizen 13.7), und eine wirklich falsch gehende Uhr hat es noch nicht gestellt. Die
   Einstellungsseite ist im Emulator angesehen (englisch). Die
   Debug-Fassung mit diesem Stand ist auf dem Testhandy installiert. Die Uhr
   wird nur gestellt, wenn die Zone des Handys Sommerzeit kennt (mitgeschnitten
@@ -237,8 +238,7 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   - Knopf "Jetzt erneuern" für die GPS-Hilfsdaten (Einstellungen > "Auf die
     Uhr schreiben"): schreibt die Datei auch dann, wenn der Stand der Uhr
     jünger als drei Tage ist. Eigener kurzer Lauf (`SyncMode.GNSS`), die
-    Entscheidung trifft `gnssPlan` (core/Gnss.kt). An der Uhr noch nicht
-    gedrückt.
+    Entscheidung trifft `gnssPlan` (core/Gnss.kt). An der Uhr einmal gelaufen.
   - Tempo-Diagramm bereinigt (core/SpeedCurve.kt, ui/Charts.kt;
     Fehlerbericht des Nutzers: senkrechte Sprünge). Die Uhr setzt das Tempo
     im Stand auf genau 0 und schießt danach über; über der Distanz hat ein
@@ -332,12 +332,15 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   "Schließen"; Schreibsperre für andere Modelle (core/WatchModel.kt,
   `writesKnownFor`: nur Namen der Form "Suunto 9 <Nummer>"; an anderen Uhren
   entfallen Schlaf, Uhrzeit und GPS-Hilfsdaten mit Hinweis); GPS-Hilfsdaten
-  von sich aus **aus**, bis PolkuSync sie einmal geschrieben hat, danach
-  wieder einschalten (Settings.kt, Text in SettingsScreen.kt, README). Die
+  in 0.4 von sich aus **aus**; nach dem gelungenen Schreiben am selben Abend
+  ab 0.4.1 wieder von sich aus an. Die
   Release-Fassung ist im Emulator gelaufen: Update von 0.3 mit Bestand und
-  der ganze Import des Konto-Archivs (33 s). An der Uhr lief sie nicht, die
-  Modellsperre auch nicht. Die Protokolle in files/logs werden nach Alter
+  der ganze Import des Konto-Archivs (33 s). An der Uhr lief sie nicht; die
+  Debug-Fassung schon, und die Modellsperre erkennt die 9 Baro. Die Protokolle in files/logs werden nach Alter
   aufgeräumt (vorher nach Name, dabei flogen "gps-" zuerst).
+- Version 0.4.1 (2026-12-24, abends, GitHub-Release `v0.4.1`, versionCode 5):
+  wartet nach dem Schreiben der GPS-Hilfsdaten auf den Stand der Uhr, liest
+  ihn bei jedem Abruf, Erneuern von sich aus an. Sonst wie 0.4.
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
@@ -346,9 +349,8 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   den Android-Einstellungen die Berechtigung "Geräte in der Nähe" genommen;
   danach kam PolkuSync ohne neue Kopplung an die Uhr. Bekommt die Suunto-App
   die Berechtigung zurück, gilt das Problem wieder.
-- Offen an der App: die Schlafzahlen mit der Uhr vergleichen; die
-  GPS-Hilfsdaten an der Uhr schreiben (von selbst erst, wenn ihr Stand älter
-  als drei Tage ist, sonst über den Knopf "Jetzt erneuern"); der Import des
+- Offen an der App: die Schlafzahlen mit der Uhr vergleichen; ob der
+  GPS-Fix mit den geschriebenen Hilfsdaten schneller kommt; der Import des
   Konto-Exports am Handy (Zahl der Workouts mit der Suunto-App vergleichen,
   Gesundheitsansicht über Jahre, Ortsnamen nach einem großen Import) und
   daraus noch eine Anzeige der Routen und die Zusatzfelder der FIT-Dateien
@@ -379,7 +381,7 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   (beides außerhalb des Repositorys, am 2026-12-23 erzeugt). Den Schlüssel nie
   neu erzeugen oder überschreiben: ohne ihn lassen sich installierte Fassungen
   nicht mehr aktualisieren. Veröffentlicht als GitHub-Releases `v0.2`,
-  `v0.3` und `v0.4`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
+  `v0.3`, `v0.4` und `v0.4.1`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
   läuft weiter die Debug-Fassung (für `run-as`); beide Fassungen haben
   dieselbe Kennung und verschiedene Signaturen, lassen sich also nicht
   übereinander installieren.

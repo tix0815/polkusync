@@ -1164,7 +1164,7 @@ PUT: Text "mdsSlp.sbm"                        -> 200
   erlaubt. Was PolkuSync daraus macht: 13.8.
 
 
-### 13.7 Was PolkuSync daraus macht (2026-12-24) – Uhrzeit an der Uhr gelaufen, GPS-Upload noch nicht
+### 13.7 Was PolkuSync daraus macht (2026-12-24) – Uhrzeit und GPS-Upload an der Uhr gelaufen
 
 Beides nur in Kotlin (core/WatchClock.kt, core/Gnss.kt, app/GnssFile.kt), beides
 nach allem Lesen am Ende des Abrufs, beides abschaltbar (Einstellungen > "Auf
@@ -1212,6 +1212,19 @@ Suunto-App die Berechtigung "Geräte in der Nähe" nehmen). Am 2026-12-24 hat
 der Nutzer ihr die Berechtigung genommen: PolkuSync kam danach ohne neue
 Kopplung an die Uhr, und im Protokoll des Abrufs steht kein fremder Rahmen.
 
+**Erster GPS-Upload mit PolkuSync (2026-12-24, abends, von Hand ausgelöst).**
+Vorher nannte `.../Date` den laufenden Tag. Alle 146 PUTs auf `Upload/0`
+wurden beantwortet wie im Mitschnitt (145-mal 100, dann 200), `Load` mit 202;
+die gesendeten Nutzdaten sind bytegleich mit der Datei, 65536 Byte in 34 s.
+0,3 s nach dem 202 meldete `.../Date` "N/A". **[ANNAHME]** 202 heißt
+"angenommen", und die Uhr nennt das Datum erst, wenn sie die Datei verarbeitet
+hat; die Suunto-App fragt im Mitschnitt direkt danach nicht nach. Beim
+nächsten Abruf, 28 Minuten später, stand wieder das Datum des Tages da, ohne
+weiteres Schreiben: Die Uhr hat die Datei also übernommen. Wie lange sie dafür
+braucht, ist nicht gemessen, ebenso wenig, ob der GPS-Fix schneller kommt.
+PolkuSync fragt seitdem bis zu 60 s lang alle 5 s
+nach und liest den Stand auch dann, wenn das Erneuern ausgeschaltet ist.
+
 **Erster Lauf an der Uhr (2026-12-24, Debug-Fassung auf dem Testhandy).**
 Ein Abruf ohne neue Workouts, 4,4 s vom Verbinden bis zum Ende:
 
@@ -1222,11 +1235,14 @@ Ein Abruf ohne neue Workouts, 4,4 s vom Verbinden bis zum Ende:
   `dstActive` sind bei jedem Lesen andere; die Uhr putzt sie nicht.
   **Das Schreiben wirkt also auch ohne die Typ-Abfragen, die die Suunto-App
   davor sendet.**
+- Über sechs Abrufe liegt die gemeldete Zeit 1 bis 2,5 s hinter dem Handy,
+  gleich nach dem Stellen genauso wie Minuten bis Stunden später. Das ist also
+  kein Nachgehen, sondern Übertragung und ganze Sekunden (Annahme).
 - `/Settings/User/Time/LocalTime/Offset`: Typcode `0x0004`, dann der Versatz
   als int16 in Minuten; gleich dem des Handys.
 - GPS-Hilfsdaten: `.../Date` nannte den laufenden Tag, `.../Format` 2. Nichts
-  geladen, nichts geschrieben. Der Upload selbst ist mit PolkuSync noch nie
-  gelaufen.
+  geladen, nichts geschrieben. Der Upload selbst lief erst am
+  Abend (nächster Absatz).
 - Gleich nach dem Handshake schickt die Uhr von sich aus ein GET (Typ `0x0a`)
   auf einen Pfad unter `/Media/Notification/...`, seit sie wieder in der
   Suunto-App eingerichtet ist. PolkuSync vermerkt es und antwortet nicht; eine
