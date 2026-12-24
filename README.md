@@ -43,12 +43,19 @@ owner and is used here only to say which watch this works with.
 - Every stage carries the place names of its start and finish and can be
   given a name of its own.
 - Import of FIT files (single, several, or a ZIP).
+- Moving over from the vendor app (after 0.3, not released yet): the app
+  reads the account data export you can request there (a ZIP) as a file,
+  without going online. It takes over every workout, the daily activity,
+  resources and sleep, adds nothing twice, lets data read from the watch take
+  precedence, and reports what the archive held and what was new. Photos and
+  routes from the archive are not taken over yet. Built and checked against
+  one real archive, in the emulator only.
 - Health tab (after 0.3, not released yet): steps, active energy and heart
   rate from the watch's ten-minute blocks, and sleep (duration, deep sleep,
   quality, heart rate, time awake, sleep times and how regular they are), per
   day and as trends over a week, four weeks, six months and a year. Reading
-  the activity has run against the watch once; reading sleep has not yet, and
-  the views have only been checked in the emulator. A Suunto 9 Baro records
+  the activity and reading sleep have each run against the watch once; the
+  views have only been checked in the emulator. A Suunto 9 Baro records
   no sleep stages, so there are none to show.
 - Sets the watch's time and time zone on every sync and renews its GPS
   assistance data (predicted satellite orbits for a faster fix), both the way

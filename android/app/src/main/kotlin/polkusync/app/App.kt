@@ -33,9 +33,9 @@ class App : Application() {
         settings = Settings(this)
         library = Library(this)
         tiles = TileStore(this)
-        importer = Importer(this, library)
-        names = NameStore(this, settings, library)
         health = HealthStore(this)
+        importer = Importer(this, library, health)
+        names = NameStore(this, settings, library)
         scope.launch { library.refresh() }
         scope.launch { health.current() }
         // Neue Aufzeichnungen oder ein umgelegter Schalter: fehlende Ortsnamen nachschlagen.

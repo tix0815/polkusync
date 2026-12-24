@@ -553,6 +553,7 @@ Hinweis zum EU Data Act nur die Formate und die Wege "Suunto App, Sports
 Tracker oder Kundendienst". **Der Aufbau des Archivs ist nirgends belegt**
 (ein Drittanbieter nennt einen Ordner `workouts/` mit FIT-Dateien und
 JSON-Dateien für Schlaf); geprüft wird er an einem echten Archiv.
+Seit dem Nachmittag des 2026-12-24 liegt eines vor: Abschnitt 14.
 
 ### Version 0.2 der App (2026-12-23): Ansicht, Import, Hintergrund
 
@@ -1320,3 +1321,142 @@ Uhr unverändert, je Beginn ein Abschnitt, als Datei im Format der Uhr
   nur um die an ihr eingestellte Schlafenszeit herum; ein Nickerchen am
   Nachmittag käme sonst zur folgenden Nacht und zählte bis zum Abend als
   "wach dazwischen".
+
+## 14. Konto-Export der Suunto-App (2026-12-24)
+
+Der Weg, auf dem die ganze Historie aus der Suunto-App kommt (Abschnitt 10,
+"was von außen lesbar ist"). Der Nutzer fordert den Export in der Suunto-App
+selbst an und bekommt per E-Mail einen Link auf ein ZIP; PolkuSync liest
+dieses Archiv als Datei und geht dafür nicht ins Netz. Alles hier ist an
+**einem** echten Archiv gelesen (ein Konto, eine Uhr: Suunto 9 Baro, mehrere
+Jahre). Das Archiv bleibt lokal in captures/ und wird nie veröffentlicht.
+**[ANNAHME]** Andere Konten, andere Uhren und ältere oder neuere Fassungen
+des Exports sehen gleich aus; belegt ist das nicht. Der Import zählt deshalb
+alles, was er nicht kennt, und meldet es.
+
+### 14.1 Aufbau des Archivs – beobachtet
+
+| Ordner | Inhalt |
+|---|---|
+| `workouts/` | je Workout eine FIT- und eine GPX-Datei gleichen Namens: `JJJJ-MM-TT_HH.MM.SS-<sportart>`, die Zeit ist der Start in UTC |
+| `activity/` | Tagesaktivität, je Monat eine `.ndjson`-Datei |
+| `recovery/` | Ressourcen, ebenso |
+| `sleep/` | Schlaf, ebenso |
+| `routes/` | geplante Routen als GPX (creator "Sports Tracker") |
+| `images/` | Bilder als JPG, ohne EXIF |
+| `user/`, `comments/`, `reactions/` | Kontodaten und Soziales als JSON |
+
+Ältere Monate der Zeitreihen tragen den Namenszusatz `-legacy`; ihr Aufbau
+ist derselbe. Jede Zeile einer `.ndjson`-Datei ist ein JSON-Objekt:
+
+    {"timestamp": "<ISO-Zeit mit Versatz>", "entryData": {<Name>: <Zahl>, ...}}
+
+| Reihe | Felder in `entryData` | entspricht an der Uhr (Abschnitte 11 und 13.8) |
+|---|---|---|
+| activity | `stepCount`, `energyConsumption` (Joule), `hr` (Hz) | 10-Minuten-Block: Schritte, Energie, Puls |
+| recovery | `balance` (0 bis 1), `stressState` | Ressourcen-Satz: Stand in Prozent, Zustand |
+| sleep | `duration`, `deepSleepDuration` (Sekunden), `quality`, `hrAvg`, `hrMin` (Hz) | Schlafabschnitt; `timestamp` ist der Beginn |
+
+### 14.2 Abgleich mit dem Bestand der Uhr – beobachtet
+
+Verglichen mit dem, was PolkuSync am selben Tag von der Uhr gelesen hatte
+(der Zeitraum, den beide abdecken):
+
+- **Tagesaktivität:** In jedem gemeinsamen Block sind Schritte, Energie
+  (als float32 in Joule) und Zeit (auf 1 s) gleich. `hr` steht genau dann in
+  der Zeile, wenn Byte 16 des Blocks 1 ist, und fehlt sonst; `hr` mal 60 ist
+  Byte 17. Das bestätigt die Deutung von Byte 16 aus Abschnitt 11 von einer
+  zweiten Seite. Blöcke ohne Schritte und ohne Pulsmessung lässt der Export
+  weg.
+- **Ressourcen:** alle gemeinsamen Werte gleich (`balance` mal 100 ist das
+  Byte der Uhr).
+- **Schlaf:** Jeder Abschnitt der Uhr steht im Export, der Beginn auf die
+  Millisekunde gleich; Dauer, Tiefschlaf, Güte und mittlerer Puls gleich.
+  `hrMin` 0 im Export heißt "kein Wert".
+- **Workouts:** Für die beiden Workouts, die roh von der Uhr vorliegen,
+  enthält die FIT-Datei des Exports dieselben Positionen, Punkt für Punkt;
+  der Start weicht höchstens 1 s ab. Die FIT-Dateien nennen das Uhrenmodell,
+  aber keine Seriennummer.
+
+Der Export ist also dieselbe Messung wie die der Uhr, nicht eine
+nachbearbeitete. Deshalb lässt er sich in die Satzformate der Uhr
+zurückschreiben (14.4).
+
+### 14.3 Eigenheiten – beobachtet
+
+- **Doppelte Zeilen.** Schlafabschnitte stehen teils mehrfach im Archiv
+  (gleicher Beginn, gleicher Inhalt), bei der Tagesaktivität kam eine
+  genau doppelte Zeile vor.
+- **Teilblöcke.** Wenige Zeilen der Tagesaktivität liegen mehr als eine
+  Minute neben dem 10-Minuten-Raster; dann fallen zwei Zeilen in dieselbe
+  Zelle. **[ANNAHME]** Es sind zwei Teile desselben Blocks (etwa um einen
+  Neustart oder eine Zeitkorrektur der Uhr herum), ihre Schritte und ihre
+  Energie gehören addiert.
+- **FIT ohne Messreihen.** Bei einigen der ältesten Workouts enthält die
+  FIT-Datei nur die Zusammenfassung (Session, keine Records). Der Track
+  dieser Workouts steht nur in der GPX-Datei daneben: Position, Zeit, Höhe
+  und Puls.
+- **GPX-Zwillinge.** Sonst wiederholt die GPX-Datei die FIT-Datei, aber
+  umgerechnet: ein Punkt je Sekunde, Positionen dazwischen gehalten, einzelne
+  Punkte nicht in zeitlicher Folge. Bei Workouts ohne GPS stehen dort nur
+  Punkte auf (0, 0). Die FIT-Datei ist die bessere Quelle, wo sie Messreihen
+  hat.
+- **Bilder.** Die Dateinamen enthalten eine Zeit, die aber unzuverlässig
+  ist: teils plausibel, teils in falscher Einheit, teils weit in der
+  Zukunft; nur ein kleiner Teil fällt in die Zeit eines Workouts. Eine
+  verlässliche Zuordnung von Bild zu Workout gibt das Archiv nicht her.
+- **Entwicklerfelder.** Die FIT-Dateien tragen Zusatzfelder der Suunto-App
+  (Beschreibung, Gefühl, Erholungszeit, EPOC, VO2max, Zonengrenzen). Sie
+  bleiben in der gespeicherten Datei erhalten, werden aber noch nicht
+  gezeigt.
+
+### 14.4 Was PolkuSync daraus macht (2026-12-24) – im Emulator am echten Archiv gelaufen
+
+Code: core/SuuntoExport.kt (Zeitreihen), core/GpxTrack.kt (GPX-Leser),
+app/Importer.kt (Archiv), app/HealthStore.kt und app/Library.kt (Ablage).
+Aufruf wie jeder Import: Dateiauswahl, "Öffnen mit" oder "Teilen".
+
+- **Workouts:** Jede FIT-Datei wird unverändert unter files/imports
+  abgelegt, wie bei jedem FIT-Import. Duplikate erkennt die App am Inhalt
+  (Prüfsumme) und am Start (auf 2 s); ein Workout, das auch roh von der Uhr
+  da ist, wird nicht doppelt gezeigt.
+- **Track aus GPX:** Hat eine FIT-Datei keine Messreihen und liegt im Archiv
+  eine GPX-Datei gleichen Namens, wird diese unverändert daneben abgelegt
+  (`<Kennung>.gpx`) und beim Öffnen dazugelesen: Punkte nach Zeit sortiert,
+  nie (0, 0), eine Position nur dort, wo sie sich ändert. Die Kennzahlen
+  bleiben die der FIT-Datei; eine fehlende Distanz wird aus dem Track
+  gerechnet und als gerechnet gekennzeichnet. GPX-Dateien zu FIT-Dateien mit
+  Messreihen werden nicht gebraucht.
+- **Zeitreihen:** Jede Zeile wird in den Satz geschrieben, in dem auch die
+  Uhr sie liefert (40-Byte-Block, 8-Byte-Satz, Eintrag der Schlafdatei), und
+  zwar nur, wenn das ohne Verlust geht: Zahlen, die im Satz nicht genau
+  Platz hätten, werden abgelehnt und gezählt, nicht gerundet. Genau doppelte
+  Zeilen fallen weg; Teilblöcke einer Zelle werden addiert (Zeit und Puls
+  von der Zeile, die dem Raster am nächsten liegt). Unbekannte Felder werden
+  genannt. Am echten Archiv: keine Zeile abgelehnt, keine unlesbar, kein
+  unbekanntes Feld.
+- **Ablage getrennt:** Importierte Sätze liegen neben denen der Uhr, in
+  denselben Formaten (files/health/activity-import.rec, recovery-import.rec,
+  sleep-import.sbm). Gezeigt wird beides zusammen; wo es zu einem Block,
+  einem Wert oder einem Schlafbeginn beides gibt, gilt der Satz der Uhr. Der
+  Abruf richtet sich nur nach dem Bestand der Uhr: Importierte Daten
+  verschieben nicht, ab wann gelesen wird.
+- **Bericht:** Am Ende steht, was im Archiv lag und was davon neu war, was
+  doppelt war, was addiert wurde und was nicht mitkam.
+- **Noch nicht übernommen:** Bilder (keine verlässliche Zuordnung), Routen
+  (die App hat noch keine Routen), Kontodaten, Kommentare und Reaktionen,
+  die Entwicklerfelder der FIT-Dateien. Das Archiv deshalb aufbewahren; ein
+  späterer Import desselben Archivs verdoppelt nichts.
+
+**Geprüft:** Tests mit erfundenen Daten (core/SuuntoExportTest.kt) und ein
+Test, der das lokale Archiv ganz umwandelt (ohne Archiv übersprungen). Im
+Emulator mit dem Bestand der Uhr und dem echten Archiv: Der erste Import
+nahm alle Workouts auf, erkannte die beiden auch roh vorhandenen als schon
+da und meldete bei den Zeitreihen genau die Überschneidung mit dem Bestand
+der Uhr als "nicht neu"; derselbe Import ein zweites Mal brachte nichts
+Neues. Eines der Workouts mit Track aus GPX in der Detailansicht angesehen
+(Karte, Höhe, Puls). **Am Handy noch nicht gelaufen.** Nicht geprüft: ob die
+Zahl der Workouts im Archiv mit der in der Suunto-App übereinstimmt; die
+Gesundheitsansicht über Jahre (nur der Tag und die Wochentage angesehen);
+wie lange das Nachschlagen der Ortsnamen nach einem so großen Import dauert
+(je Stelle eine Anfrage, höchstens alle 2,5 s).

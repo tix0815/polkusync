@@ -205,10 +205,16 @@ fun SettingsScreen(
                     OutlinedButton(onClick = onImport) {
                         Icon(AppIcons.Download, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr("FIT-Dateien auswählen", "Choose FIT files"))
+                        Text(tr("Dateien auswählen", "Choose files"))
                     }
+                    Spacer(Modifier.height(16.dp))
+                    Text(tr("Von der Suunto-App umziehen", "Moving from the Suunto app"), style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Body(tr("Die ganze Historie kommt über den Daten-Export deines Suunto-Kontos. Fordere ihn in der Suunto-App in den Kontoeinstellungen an; Suunto schickt dir per E-Mail einen Link zu einem ZIP-Archiv, das kann einige Tage dauern. Wähle das Archiv dann hier aus, so wie es ist.", "The whole history comes through the data export of your Suunto account. Request it in the Suunto app in the account settings; Suunto sends you a link to a ZIP archive by e-mail, which can take a few days. Then choose the archive here, just as it is."))
                     Spacer(Modifier.height(8.dp))
-                    Small(tr("Android lässt keine App an die Daten einer anderen. Der Weg aus der Suunto-App führt deshalb über exportierte FIT-Dateien. Bietet eine App eine FIT-Datei über „Teilen“ oder „Öffnen mit“ an, kannst du ${App.name} direkt als Ziel wählen.", "Android lets no app read another app's data. The way out of the Suunto app is therefore via exported FIT files. If an app offers a FIT file through “Share” or “Open with”, you can pick ${App.name} directly as the target."))
+                    Small(tr("Übernommen werden alle Workouts mit Track, dazu Tagesaktivität, Ressourcen und Schlaf. Was schon da ist, wird nicht verdoppelt, und Daten von der Uhr gehen vor; am Ende steht, was im Archiv lag und was davon neu war. Bilder und Routen übernimmt ${App.name} noch nicht: Bewahre das Archiv auf. Für den Import geht die App nicht ins Netz, und sie braucht kein Suunto-Konto.", "All workouts with their track are taken over, plus daily activity, resources and sleep. What is already here is not doubled, and data from the watch takes precedence; at the end you see what the archive held and how much of it was new. ${App.name} does not take over photos and routes yet: keep the archive. The app does not go online for the import, and it needs no Suunto account."))
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Android lässt keine App an die Daten einer anderen; deshalb der Weg über Dateien. Bietet eine App eine FIT-Datei oder ein ZIP über „Teilen“ oder „Öffnen mit“ an, kannst du ${App.name} direkt als Ziel wählen.", "Android lets no app read another app's data; hence the way through files. If an app offers a FIT file or a ZIP through “Share” or “Open with”, you can pick ${App.name} directly as the target."))
                 }
 
                 Section(tr("Karte", "Map")) {

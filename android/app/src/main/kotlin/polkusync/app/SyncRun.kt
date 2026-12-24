@@ -193,7 +193,8 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
      */
     private suspend fun pullHealth(whiteboard: Whiteboard) {
         val app = App.instance
-        val known = app.health.current()
+        // Nur der Bestand von der Uhr: Importierte Daten dürfen nicht verschieben, ab wann gelesen wird.
+        val known = app.health.fromWatch()
         val now = System.currentTimeMillis()
         val firstCursor = now - HEALTH_FIRST_DAYS * 86_400_000L
         val notes = ArrayList<String>()

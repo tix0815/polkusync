@@ -64,6 +64,24 @@ class ActivityRecord(val raw: ByteArray) {
     val heartRate: Int get() = if (heartRateMeasured) u8(raw, 17) else 0
 }
 
+/**
+ * Ein Block aus Zahlen statt von der Uhr (Import): dieselben 40 Byte, die ungedeuteten bleiben 0.
+ * Ohne Puls bleibt Byte 16 auf 0, wie bei einem Block, in dem die Uhr nicht gemessen hat.
+ */
+fun activityRecordOf(timeMs: Long, steps: Int, energyJoule: Float, heartRate: Int?): ActivityRecord {
+    require(steps in 0..0xFFFF) { "steps $steps" }
+    require(heartRate == null || heartRate in 1..255) { "heartRate $heartRate" }
+    val raw = ByteArray(ACTIVITY_RECORD_SIZE)
+    le32(energyJoule.toRawBits().toLong() and 0xFFFFFFFFL).copyInto(raw, 0)
+    le16(steps).copyInto(raw, 4)
+    le64(timeMs).copyInto(raw, 8)
+    if (heartRate != null) {
+        raw[16] = 1
+        raw[17] = heartRate.toByte()
+    }
+    return ActivityRecord(raw)
+}
+
 /** Sätze einer Antwort und ob dahinter noch ein echter Satz stand, der nicht mehr gelesen wurde. */
 class ActivityPage(val records: List<ActivityRecord>, val cutShort: Boolean)
 
@@ -158,6 +176,16 @@ class RecoveryRecord(val raw: ByteArray) {
     val timeMs: Long get() = timeS * 1000
     val balance: Int get() = u8(raw, 4)
     val stressState: Int get() = u8(raw, 5)
+}
+
+/** Ein Ressourcen-Wert aus Zahlen statt von der Uhr (Import): dieselben 8 Byte, die ungedeuteten bleiben 0. */
+fun recoveryRecordOf(timeS: Long, balance: Int, stressState: Int): RecoveryRecord {
+    require(balance in 0..255 && stressState in 0..255) { "balance $balance, stressState $stressState" }
+    val raw = ByteArray(RECOVERY_RECORD_SIZE)
+    le32(timeS).copyInto(raw, 0)
+    raw[4] = balance.toByte()
+    raw[5] = stressState.toByte()
+    return RecoveryRecord(raw)
 }
 
 private fun plausibleS(seconds: Long) = seconds in (EARLIEST_MS / 1000)..(LATEST_MS / 1000)

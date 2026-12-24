@@ -23,11 +23,14 @@ import polkusync.core.Source
 import polkusync.core.Sport
 import polkusync.core.SportGroup
 import polkusync.core.Stat
+import polkusync.core.GpxException
 import polkusync.core.Workout
 import polkusync.core.hex
+import polkusync.core.readGpxTrack
 import polkusync.core.sessionOf
 import polkusync.core.sessionOfFit
 import polkusync.core.tr
+import polkusync.core.withGpxTrack
 
 private const val TAG = "PolkuSync"
 
@@ -42,6 +45,10 @@ class ImportResult(val outcome: ImportOutcome, val name: String, val detail: Str
  * Alle Aufzeichnungen auf dem Gerät: von der Uhr geholte Rohdaten (files/captures)
  * und importierte FIT-Dateien (files/imports). Die Übersicht kommt aus einem
  * Index, damit nicht bei jedem Start alles dekodiert wird.
+ *
+ * Neben einer importierten FIT-Datei kann eine GPX-Datei gleichen Namens liegen: der Track zu
+ * einer FIT-Datei, die nur die Zusammenfassung enthält (so kommt es im Konto-Export der
+ * Suunto-App vor). Beide Dateien bleiben unverändert.
  */
 class Library(private val context: Context) {
     val captures = RawStore(File(context.filesDir, "captures"))
@@ -67,11 +74,29 @@ class Library(private val context: Context) {
 
     private fun importFile(id: String) = File(imports, "${id.removePrefix("f")}.fit")
 
+    /** Der Track zu einer FIT-Datei ohne Messreihen, wenn einer beiliegt. */
+    private fun trackFile(id: String) = File(imports, "${id.removePrefix("f")}.gpx")
+
+    private fun importStamp(id: String): String {
+        val track = trackFile(id)
+        return "$INDEX_VERSION/${importFile(id).length()}" + if (track.exists()) "+${track.length()}" else ""
+    }
+
     private fun decode(id: String): Session =
         if (id.startsWith("w")) {
             sessionOf(Workout.load(captures.dir, id.removePrefix("w").toLong()))
         } else {
-            sessionOfFit(id, importFile(id).readBytes(), ::zoneOffsetMin)
+            val session = sessionOfFit(id, importFile(id).readBytes(), ::zoneOffsetMin)
+            val track = trackFile(id)
+            if (!track.exists()) {
+                session
+            } else {
+                try {
+                    withGpxTrack(session, readGpxTrack(track.readBytes()))
+                } catch (error: GpxException) {
+                    session
+                }
+            }
         }
 
     /** Eine Aufzeichnung mit allen Messreihen. */
@@ -111,7 +136,8 @@ class Library(private val context: Context) {
                 take("w$id", "$INDEX_VERSION/$size")
             }
             for (file in imports.listFiles()?.filter { it.name.endsWith(".fit") }?.sortedBy { it.name } ?: emptyList()) {
-                take("f${file.name.removeSuffix(".fit")}", "$INDEX_VERSION/${file.length()}")
+                val id = "f${file.name.removeSuffix(".fit")}"
+                take(id, importStamp(id))
             }
             if (changed || next.keys != old.keys) writeIndex(next)
             publish(next.values.map { it.summary })
@@ -148,10 +174,48 @@ class Library(private val context: Context) {
             part.writeBytes(data)
             Files.move(part.toPath(), target.toPath())
             val index = readIndex()
-            index[id] = Entry("$INDEX_VERSION/${target.length()}", SessionSummary.of(session))
+            index[id] = Entry(importStamp(id), SessionSummary.of(session))
             writeIndex(index)
             publish(index.values.map { it.summary })
             ImportResult(ImportOutcome.IMPORTED, name, id = id)
+        }
+    }
+
+    /** Ein Import ohne Messreihen (FIT nur mit Zusammenfassung), dem noch kein Track beiliegt. */
+    suspend fun wantsTrack(id: String): Boolean = withContext(Dispatchers.Default) {
+        if (!id.startsWith("f") || !importFile(id).exists() || trackFile(id).exists()) return@withContext false
+        val session = try {
+            sessionOfFit(id, importFile(id).readBytes(), ::zoneOffsetMin)
+        } catch (error: Exception) {
+            return@withContext false
+        }
+        session.fixes.size == 0 && session.channels.isEmpty()
+    }
+
+    /**
+     * Legt einem Import ohne Messreihen den Track aus einer GPX-Datei bei. Die Datei wird
+     * unverändert gespeichert. Liefert, ob sie etwas gebracht hat.
+     */
+    suspend fun attachTrack(id: String, gpx: ByteArray): Boolean = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            if (!id.startsWith("f") || !importFile(id).exists() || trackFile(id).exists()) return@withLock false
+            val bare = sessionOfFit(id, importFile(id).readBytes(), ::zoneOffsetMin)
+            val filled = try {
+                withGpxTrack(bare, readGpxTrack(gpx))
+            } catch (error: GpxException) {
+                return@withLock false
+            }
+            if (filled === bare) return@withLock false
+            val target = trackFile(id)
+            val part = File(imports, "${target.name}.part")
+            part.writeBytes(gpx)
+            Files.move(part.toPath(), target.toPath())
+            synchronized(recent) { recent.remove(id) }
+            val index = readIndex()
+            index[id] = Entry(importStamp(id), SessionSummary.of(filled))
+            writeIndex(index)
+            publish(index.values.map { it.summary })
+            true
         }
     }
 
@@ -160,6 +224,7 @@ class Library(private val context: Context) {
         mutex.withLock {
             if (!id.startsWith("f")) return@withLock
             importFile(id).delete()
+            trackFile(id).delete()
             synchronized(recent) { recent.remove(id) }
             val index = readIndex()
             index.remove(id)

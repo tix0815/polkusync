@@ -53,12 +53,27 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   Mitschnitt vom 2026-12-24 zeigen.
 - Umzug von der Suunto-App (Nutzer, 2026-12-24): Die App soll die ganze
   Historie übernehmen können, die bei der Suunto-App liegt: automatisch, ohne
-  Verlust und ohne Duplikate. Am selben Tag recherchiert, noch nicht gebaut.
-  Auf dem Handy legt die Suunto-App nichts Lesbares ab (Notizen, Abschnitt
-  10). Der Weg ist der Konto-Export der Suunto-App (ein ZIP mit FIT, GPX und
-  JSON), den der Nutzer selbst anfordert und der App als Datei gibt; die App
-  geht dafür nicht ins Netz. Der Aufbau des Archivs ist nicht belegt: gebaut
-  wird erst an einem echten Archiv.
+  Verlust und ohne Duplikate. Auf dem Handy legt die Suunto-App nichts
+  Lesbares ab (Notizen, Abschnitt 10). Der Weg ist der Konto-Export der
+  Suunto-App (ein ZIP mit FIT, GPX und NDJSON), den der Nutzer selbst
+  anfordert und der App als Datei gibt; die App geht dafür nicht ins Netz.
+  Am selben Tag an einem echten Archiv gebaut (siehe Stand; Notizen,
+  Abschnitt 14).
+- Bilder und Teilen (Nutzer, 2026-12-24; Roadmap, nicht gebaut): Bilder je
+  Aktivität, und der Export des Tracks als Bild zum Teilen mit Freunden
+  ("nur hübscher als bei Suunto"), auch für eine Reise aus mehreren
+  Tagesetappen auf einem Bild. **Vor dem Bau will der Nutzer mehrere Entwürfe
+  sehen** und eigene Ideen einbringen. Was andere Apps dabei können, ist
+  recherchiert (nur aus Texten, keine Bildschirmfotos gesehen). Acht
+  Entwürfe liegen seit dem 2026-12-24 lokal in `entwuerfe/teilen/`
+  (`index.html`, erzeugt von `make.py`; sechs für ein Workout, zwei für eine
+  Reise). Der Ordner zeigt echte Tracks und Ortsnamen und ist über
+  `.git/info/exclude` von Git ausgenommen: nie veröffentlichen. Die Auswahl
+  des Nutzers steht aus; in der App ist davon nichts gebaut.
+- Andere Uhren (Nutzer, 2026-12-24): Ein Bekannter des Nutzers hat ebenfalls
+  eine 9 Baro und soll die App bekommen. Ein neueres, kleineres
+  Schwestermodell ist im Haushalt, aber noch nie probiert ("später"); die
+  Schreibzugriffe sind nur an der 9 Baro mitgeschnitten.
 - Weiterhin nicht: Suunto-Cloud (kein Konto, kein Hochladen; einzige Ausnahme
   ist das Laden der GPS-Hilfsdaten, siehe oben), Heatmaps, Firmware-Updates,
   Schreiben auf die Uhr. Ausnahmen beim Schreiben: das Stellen der Uhrzeit,
@@ -247,6 +262,29 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
     Testbasis: Die Tests gehen von genau zwei Workouts aus, und die neue
     endet mit einer offenen Pause, die Kotlin zählt und der FIT-Rückweg
     nicht.
+- Import des Konto-Exports der Suunto-App (2026-12-24, nachmittags;
+  Arbeitsstand nach 0.3, 105 Tests): gebaut am echten Archiv des Nutzers
+  (lokal in captures/suuntoapp-export-20261224/, nie veröffentlichen, auch
+  der Dateiname nicht). Der Import nimmt ein solches ZIP wie jede andere
+  Datei (Dateiauswahl, "Öffnen mit", "Teilen"; Einstellungen > Import > "Von
+  der Suunto-App umziehen"). Workouts: jede FIT-Datei unverändert nach
+  files/imports; FIT-Dateien, die nur die Zusammenfassung enthalten,
+  bekommen ihren Track aus der GPX-Datei gleichen Namens (unverändert
+  daneben abgelegt, core/GpxTrack.kt). Tagesaktivität, Ressourcen und Schlaf
+  werden ohne Verlust in die Satzformate der Uhr geschrieben
+  (core/SuuntoExport.kt) und getrennt vom Bestand der Uhr abgelegt
+  (files/health/*-import.*); gezeigt wird beides zusammen, die Uhr geht vor,
+  und der Abruf richtet sich nur nach dem Bestand der Uhr. Am Ende ein
+  Bericht: was im Archiv lag, was neu war, was doppelt war, was nicht mitkam.
+  Bilder und Routen des Archivs werden noch nicht übernommen (die Bilder
+  lassen sich aus dem Archiv nicht verlässlich einem Workout zuordnen); das
+  Archiv deshalb aufbewahren, eine neue Anfrage geht laut Nutzerberichten
+  erst nach 30 Tagen. Geprüft mit Tests und im Emulator am echten Archiv
+  (erster Import, zweiter Import ohne Neues, ein Workout mit Track aus GPX);
+  der Abgleich mit dem Bestand der Uhr stimmt in allen gemeinsamen Werten.
+  **Am Handy ist der Import noch nicht gelaufen**; die Debug-Fassung mit
+  diesem Stand ist dort installiert. Einzelheiten und Annahmen: Notizen,
+  Abschnitt 14.
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
@@ -257,9 +295,12 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   die Berechtigung zurück, gilt das Problem wieder.
 - Offen an der App: die Schlafzahlen mit der Uhr vergleichen; die
   GPS-Hilfsdaten an der Uhr schreiben (von selbst erst, wenn ihr Stand älter
-  als drei Tage ist, sonst über den Knopf "Jetzt erneuern"); der Import der
-  Suunto-App-Historie (wartet auf ein echtes Export-Archiv); die Tests für
-  mehr als zwei Workouts; im Tempo-Diagramm der Cursor und der Zoom am
+  als drei Tage ist, sonst über den Knopf "Jetzt erneuern"); der Import des
+  Konto-Exports am Handy (Zahl der Workouts mit der Suunto-App vergleichen,
+  Gesundheitsansicht über Jahre, Ortsnamen nach einem großen Import) und
+  daraus noch Bilder, Routen und die Zusatzfelder der FIT-Dateien
+  (Beschreibung, Gefühl, Erholungszeit); Entwürfe für das Teilen-Bild; die
+  Tests für mehr als zwei Workouts; im Tempo-Diagramm der Cursor und der Zoom am
   Handy; eine absichtlich verstellte Uhr stellen; die
   Gesundheitsansicht am Handy durchsehen und die Zahlen
   mit der Uhr vergleichen; Blöcke, die die Uhr mit falschem Datum gestempelt
@@ -269,9 +310,8 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   mit zwei Workouts); die übrige Oberfläche am Handy durchsehen (Export,
   Tour, Import, englische Texte); die Release-Fassung 0.3 ist nur auf
   Signatur und Kennung geprüft, nie gestartet, und das Update von 0.2 auf 0.3
-  ist ungetestet; noch keine echte FIT-Datei aus der Suunto-App importiert;
-  keine exportierte Datei in einem fremden Programm geöffnet; Routenplanung
-  fehlt.
+  ist ungetestet; keine exportierte Datei in einem fremden Programm
+  geöffnet; Routenplanung fehlt.
 - Python bleibt die Referenz: Änderungen am Format zuerst dort, dann
   `uv run --with garmin-fit-sdk python android/core/src/test/make_golden.py`
   und die Kotlin-Tests.

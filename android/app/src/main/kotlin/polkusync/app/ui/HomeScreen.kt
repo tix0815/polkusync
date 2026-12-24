@@ -161,7 +161,7 @@ fun HomeScreen(
                             text = { Text(tr("Mehrere auswählen (Tour)", "Select several (tour)")) }, enabled = all.isNotEmpty(),
                             onClick = { more = false; selecting = true },
                         )
-                        DropdownMenuItem(text = { Text(tr("FIT-Dateien importieren", "Import FIT files")) }, onClick = { more = false; onImport() })
+                        DropdownMenuItem(text = { Text(tr("Dateien importieren (FIT, ZIP)", "Import files (FIT, ZIP)")) }, onClick = { more = false; onImport() })
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -274,7 +274,7 @@ private fun EmptyState(modifier: Modifier, sync: SyncSnapshot, onSync: () -> Uni
         OutlinedButton(onClick = onImport) {
             Icon(AppIcons.Download, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(tr("FIT-Dateien importieren", "Import FIT files"))
+            Text(tr("Dateien importieren (FIT, ZIP)", "Import files (FIT, ZIP)"))
         }
     }
 }
@@ -361,8 +361,9 @@ private fun Totals(title: String, sessions: List<SessionSummary>) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Tile(if (sessions.size == 1) "Workout" else "Workouts", "${sessions.size}")
-                Tile("km", km(distance))
-                Tile(tr("Dauer", "Duration"), durationShort(time))
+                // Über Jahre werden die Summen breit: dann ohne Nachkommastellen und ohne Minuten.
+                Tile("km", if (distance >= 1_000_000) number(distance / 1000) else km(distance))
+                Tile(tr("Dauer", "Duration"), if (time >= 100 * 3600) "${number(time / 3600)} h" else durationShort(time))
                 Tile(tr("Aufstieg", "Ascent"), meters(ascent))
             }
         }
@@ -372,8 +373,8 @@ private fun Totals(title: String, sessions: List<SessionSummary>) {
 @Composable
 private fun Tile(label: String, value: String) {
     Column {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 

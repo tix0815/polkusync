@@ -267,8 +267,12 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
             dismissButton = if (single != null) ({ TextButton(onClick = { report = null }) { Text(tr("Schließen", "Close")) } }) else null,
             title = { Text("Import") },
             text = {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     Text(done.summary())
+                    for (line in done.archiveLines()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(line, style = MaterialTheme.typography.bodySmall)
+                    }
                     for (failure in done.failed) {
                         Spacer(Modifier.height(8.dp))
                         Text("${failure.name}: ${failure.detail}", style = MaterialTheme.typography.bodySmall)

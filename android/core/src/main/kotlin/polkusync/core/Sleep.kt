@@ -170,6 +170,30 @@ fun decodeSleep(file: ByteArray): List<SleepRecord> {
     return mergeSleep(emptyList(), out)
 }
 
+/**
+ * Ein Abschnitt aus Zahlen statt aus der Datei der Uhr (Import aus dem Konto-Export der
+ * Suunto-App): ein einzelner Eintrag mit den Chunks der Zusammenfassung. Die Marken, die
+ * Kennung der Uhr (id 13) und die id 4 fehlen, weil der Export sie nicht nennt. Puls in Hertz
+ * wie in der Datei der Uhr; null lässt den Chunk weg.
+ */
+fun sleepRecordOf(startMs: Long, durationS: Float, deepS: Float?, quality: Int?, hrMinHz: Float?, hrAvgHz: Float?): SleepRecord {
+    val out = java.io.ByteArrayOutputStream(64)
+    fun chunk(id: Int, value: ByteArray) {
+        out.write(id)
+        out.write(value.size)
+        out.write(value)
+    }
+    fun f32(value: Float) = le32(value.toRawBits().toLong() and 0xFFFFFFFFL)
+    chunk(ID_ENTRY, le64(startMs * 1000))
+    chunk(ID_START, le64(startMs * 1000))
+    chunk(ID_DURATION, f32(durationS))
+    if (quality != null) chunk(ID_QUALITY, byteArrayOf(quality.toByte()))
+    if (deepS != null) chunk(ID_DEEP, f32(deepS))
+    if (hrMinHz != null) chunk(ID_HR_MIN, f32(hrMinHz))
+    if (hrAvgHz != null) chunk(ID_HR_AVG, f32(hrAvgHz))
+    return SleepRecord(out.toByteArray())
+}
+
 /** Bestand und neu Gelesenes zusammenführen: je Beginn ein Abschnitt, der zuletzt gelesene gilt. Zeitlich sortiert. */
 fun mergeSleep(known: List<SleepRecord>, fresh: List<SleepRecord>): List<SleepRecord> {
     val byStart = HashMap<Long, SleepRecord>(known.size + fresh.size)
