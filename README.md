@@ -65,10 +65,11 @@ owner and is used here only to say which watch this works with.
   vendor app and each with its own switch: the time, the GPS assistance data,
   and deleting the temporary file the watch creates when asked for sleep.
 - Share as picture (after 0.3, not released yet): six designs for a workout
-  (map, track coloured by speed, poster, night, story over your own photo
-  including HEIC, transparent sticker) and two for a trip of several days on
-  one picture. Title, up to ten figures, base map and a privacy zone are
-  selectable; saved to the gallery or shared as PNG or JPEG.
+  (map, track coloured by speed, poster, night, story, transparent sticker) and
+  three for a trip of several days in one picture. Eight aspect ratios from
+  9:16 to 16:9, your own photo as background (HEIC works) with a free crop,
+  adjustable track size. Title, up to ten figures, base map and a privacy zone
+  are selectable.
 - Coordinates in decimal degrees, degrees-minutes, degrees-minutes-seconds
   and UTM.
 - German and English. The app follows the device language and can be switched

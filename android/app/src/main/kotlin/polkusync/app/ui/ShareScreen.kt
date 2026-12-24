@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,8 +89,12 @@ import polkusync.core.shareTrack
 import polkusync.core.tr
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val PHOTO_EDGE = 2600
+
+/** Kleiner lässt sich die Spur nicht stellen. */
+private const val MIN_TRACK = 0.3f
 
 /** Ein Workout oder (bei mehreren) eine Reise als Bild: Entwurf, Zahlen und Titel wählen, teilen oder sichern. */
 @Composable
@@ -101,6 +106,8 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
     val designs = PictureDesign.entries.filter { it.trip == trip && (it != PictureDesign.SPEED || Metric.SPEED in sessions.first().channels) }
     var designName by rememberSaveable { mutableStateOf(designs.first().name) }
     val design = PictureDesign.valueOf(designName)
+    var formatName by rememberSaveable { mutableStateOf<String?>(null) }
+    val format = formatName?.let { PictureFormat.valueOf(it) } ?: design.format ?: PictureFormat.R4_5
     var title by rememberSaveable { mutableStateOf(suggestedTitle) }
     val figures by app.settings.shareFigures.collectAsState()
     val privacy by app.settings.sharePrivacy.collectAsState()
@@ -112,6 +119,8 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
     var lightInk by rememberSaveable { mutableStateOf(true) }
     var photoUri by rememberSaveable { mutableStateOf<String?>(null) }
     var place by remember(photoUri) { mutableStateOf(PhotoPlace()) }
+    var trackPlace by remember(designName) { mutableStateOf(TrackPlace()) }
+    var moveTrack by rememberSaveable { mutableStateOf(false) }
     val names by app.names.names.collectAsState()
     val available = remember(sessions) { ShareFigure.entries.filter { shareFigure(it, sessions) != null } }
     val hero = ShareFigure.valueOf(heroName).takeIf { it in available } ?: available.firstOrNull()
@@ -156,9 +165,9 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
     var drawnDesign by remember { mutableStateOf<PictureDesign?>(null) }
     val list = stages
     fun content() = PictureContent(
-        design, list.orEmpty(), title.trim(), figures, hero, style, lightInk, mark, photo?.getOrNull(), place,
+        design, format, list.orEmpty(), title.trim(), figures, hero, style, lightInk, mark, photo?.getOrNull(), place, trackPlace,
     )
-    LaunchedEffect(list, design, title, figures, hero, style, lightInk, mark, photo, place, retry) {
+    LaunchedEffect(list, design, format, title, figures, hero, style, lightInk, mark, photo, place, trackPlace, retry) {
         if (list.isNullOrEmpty()) {
             drawn = null
             return@LaunchedEffect
@@ -196,7 +205,7 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
             try {
                 val file = withContext(Dispatchers.Default) {
                     // Fotos als JPEG, alles andere verlustfrei; der Sticker braucht die Durchsichtigkeit.
-                    val jpeg = design == PictureDesign.STORY && photo?.isSuccess == true
+                    val jpeg = picture.photoArea != null
                     val bytes = ByteArrayOutputStream().also { picture.bitmap.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 93, it) }.toByteArray()
                     ExportFile("${fileStem(sessions.first(), title.trim())}_${slug(design.label)}.${if (jpeg) "jpg" else "png"}", if (jpeg) "image/jpeg" else "image/png", bytes)
                 }
@@ -224,18 +233,29 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                     if (list != null && list.isEmpty()) {
                         Text(tr("Mit dieser Privatzone bleibt von der Spur nichts übrig.", "With this privacy zone nothing of the track is left."), color = MaterialTheme.colorScheme.error)
                     } else if (picture != null) {
-                        val movable = design == PictureDesign.STORY && photo?.isSuccess == true
+                        val area = picture.photoArea
+                        val movesTrack = design.takesPhoto && moveTrack
+                        val movable = area != null || movesTrack
                         Box(
                             Modifier.heightIn(max = 400.dp).aspectRatio(picture.bitmap.width.toFloat() / picture.bitmap.height).clip(RoundedCornerShape(10.dp))
-                                .pointerInput(movable, photoUri) {
+                                .pointerInput(movable, movesTrack, photoUri, drawnDesign) {
                                     if (!movable) return@pointerInput
                                     detectTransformGestures { _, pan, zoom, _ ->
+                                        if (movesTrack) {
+                                            trackPlace = TrackPlace(
+                                                (trackPlace.size * zoom).coerceIn(MIN_TRACK, 1f),
+                                                (trackPlace.x + pan.x / size.width).coerceIn(-0.4f, 0.4f), (trackPlace.y + pan.y / size.height).coerceIn(-0.4f, 0.4f),
+                                            )
+                                            return@detectTransformGestures
+                                        }
                                         val shot = photo?.getOrNull() ?: return@detectTransformGestures
                                         val z = (place.zoom * zoom).coerceIn(1f, 5f)
                                         // Überstand des Fotos über das Bild, in Bildpunkten der Vorschau
-                                        val cover = max(size.width.toFloat() / shot.width, size.height.toFloat() / shot.height) * z
-                                        val spareX = (shot.width * cover - size.width) / 2
-                                        val spareY = (shot.height * cover - size.height) / 2
+                                        val shown = drawn?.photoArea ?: return@detectTransformGestures
+                                        val preview = size.width.toFloat() / (drawn?.bitmap?.width ?: return@detectTransformGestures)
+                                        val cover = max(shown.width() / shot.width, shown.height() / shot.height) * z * preview
+                                        val spareX = (shot.width * cover - shown.width() * preview) / 2
+                                        val spareY = (shot.height * cover - shown.height() * preview) / 2
                                         place = PhotoPlace(
                                             z,
                                             if (spareX > 1) (place.x + pan.x / spareX).coerceIn(-1f, 1f) else 0f,
@@ -255,17 +275,34 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                 OptionLabel(tr("Entwurf", "Design"))
                 Choice(designs.map { it to it.label }, design) { designName = it.name }
 
-                if (design == PictureDesign.STORY) {
+                if (design.format != null) {
+                    OptionLabel(tr("Format", "Format"))
+                    Choice(PictureFormat.entries.map { it to it.label }, format) { formatName = it.name }
+                }
+
+                if (design.takesPhoto) {
+                    OptionLabel(tr("Hintergrundfoto", "Background photo"))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                             Icon(AppIcons.Picture, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(if (photoUri == null) tr("Foto wählen", "Choose photo") else tr("Anderes Foto", "Other photo"))
                         }
+                        if (place != PhotoPlace()) TextButton(onClick = { place = PhotoPlace() }) { Text(tr("Foto zurücksetzen", "Reset photo")) }
                         if (photoUri != null) TextButton(onClick = { photoUri = null }) { Text(tr("Ohne Foto", "No photo")) }
                     }
                     if (photo?.isFailure == true) Text(tr("Das Foto lässt sich nicht lesen.", "The photo cannot be read."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    else if (photoUri != null) OptionNote(tr("Zum Verschieben und Vergrößern in der Vorschau ziehen.", "Drag and pinch in the preview to move and enlarge."))
+                    else if (photoUri != null) OptionNote(tr("Ausschnitt wählen: in der Vorschau mit einem Finger schieben, mit zweien vergrößern.", "Choose the crop: in the preview, drag with one finger, pinch with two."))
+                }
+                if (design != PictureDesign.TRIP_DAYS) {
+                    OptionLabel(tr("Größe der Spur", "Track size") + " · ${(trackPlace.size * 100).roundToInt()} %")
+                    Slider(trackPlace.size, { trackPlace = trackPlace.copy(size = it) }, valueRange = MIN_TRACK..1f)
+                    if (design.takesPhoto) {
+                        OptionNote(tr("Mit den Fingern in der Vorschau bewegen:", "Move with your fingers in the preview:"))
+                        val other = if (photo?.isSuccess == true) tr("Foto", "Photo") else tr("Nichts", "Nothing")
+                        Choice(listOf(false to other, true to tr("Spur", "Track")), moveTrack) { moveTrack = it }
+                        if (trackPlace != TrackPlace()) TextButton(onClick = { trackPlace = TrackPlace() }) { Text(tr("Spur zurücksetzen", "Reset track")) }
+                    }
                 }
                 if (design == PictureDesign.STICKER) {
                     OptionLabel(tr("Schrift", "Ink"))
@@ -305,7 +342,7 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                 OptionLabel(tr("Privatzone", "Privacy zone"))
                 Choice(listOf(0 to tr("Aus", "Off"), 100 to "100 m", 250 to "250 m", 500 to "500 m", 1000 to "1 km"), privacy) { app.settings.setSharePrivacy(it) }
                 OptionNote(tr("Lässt die Spur um Start und Ziel weg. Die Zahlen bleiben die der ganzen Aufzeichnung.", "Leaves out the track around start and finish. The figures remain those of the whole recording."))
-                Toggle(tr("Schriftzug ${App.name}", "${App.name} lettering"), null, mark) { app.settings.setShareMark(it) }
+                Toggle(tr("Symbol und Schriftzug ${App.name}", "${App.name} icon and lettering"), null, mark) { app.settings.setShareMark(it) }
                 Spacer(Modifier.height(12.dp))
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).navigationBarsPadding()) {

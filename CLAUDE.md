@@ -280,9 +280,13 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   erst nach 30 Tagen. Geprüft mit Tests und im Emulator am echten Archiv
   (erster Import, zweiter Import ohne Neues, ein Workout mit Track aus GPX);
   der Abgleich mit dem Bestand der Uhr stimmt in allen gemeinsamen Werten.
-  **Am Handy ist der Import noch nicht gelaufen**; die Debug-Fassung mit
-  diesem Stand ist dort installiert. Einzelheiten und Annahmen: Notizen,
-  Abschnitt 14.
+  Am Handy am 2026-12-24 gelaufen: Alle 144 abgelegten Dateien sind bytegleich
+  mit denen des Emulators, der Bestand der Uhr blieb unberührt. Mit der
+  Anzeige der Suunto-App ist noch nichts verglichen. Bilder im Archiv: 128
+  JPEG ohne Aufnahmedaten und ohne Verweis auf ein Workout, nur der Dateiname
+  trägt eine (oft unsinnige) Zeit; gut die Hälfte passt damit auf den Tag eines
+  Workouts. Eine Zuordnung kann also nur ein Vorschlag sein. Einzelheiten und
+  Annahmen: Notizen, Abschnitt 14.
 - Teilen-Bild (2026-12-24, nachmittags; Arbeitsstand nach 0.3): Bild-Symbol in
   der Detailansicht, Knopf "Reise als Bild teilen" in der Tour-Ansicht. Sechs
   Entwürfe für ein Workout (Karte, Farbspur, Poster, Nacht, Story mit eigenem
@@ -295,8 +299,16 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Bildes über dieselben zwei Abrufe. Fotos kommen über die Fotoauswahl von
   Android (keine Berechtigung), Angaben im Foto wie der Aufnahmeort gelangen
   nicht ins Bild. Geprüft im Emulator: alle Entwürfe, 0,4 km bis 40 Etappen,
-  ein gedrehtes HEIC, Englisch, OpenTopoMap, ohne Karte. **Am Handy
-  installiert, dort nicht durchgesehen.**
+  ein gedrehtes HEIC, Englisch, OpenTopoMap, ohne Karte. Am Abend erweitert (Wünsche des Nutzers): dritter Reise-Entwurf
+  "Reise-Story"; eigenes Foto als Hintergrund auch bei Poster, Nacht und
+  Reise-Story, Ausschnitt mit den Fingern in der Vorschau; acht Formate von
+  9:16 bis 16:9 (nicht für den Sticker); die Spur füllt den freien Platz und
+  lässt sich verkleinern, bei Foto-Entwürfen auch verschieben; Schriftzug und
+  rechts davon das App-Symbol ganz unten rechts in der Ecke. Geprüft im
+  Emulator in 9:16, 1:1, 16:9 und den Standardformaten. Der Emulator hat ein
+  großes HEIC vereinzelt falsch dekodiert (Kante im Bild); auf dem Handy
+  waren zwölf Durchläufe fehlerfrei. **Am Handy installiert, dort nicht
+  durchgesehen.**
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem

@@ -11,11 +11,13 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
 import polkusync.app.App
 import polkusync.app.MapStyle
+import polkusync.app.R
 import polkusync.app.TileKey
 import polkusync.core.PictureView
 import polkusync.core.Session
@@ -24,6 +26,7 @@ import polkusync.core.ShareProfile
 import polkusync.core.ShareTrack
 import polkusync.core.SportGroup
 import polkusync.core.Stat
+import polkusync.core.WorldBox
 import polkusync.core.Texts
 import polkusync.core.badgeSpots
 import polkusync.core.boxOf
@@ -46,25 +49,39 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * Das Teilen-Bild: acht Gestaltungen, gezeichnet in festen Bildpunkten. Was die App in der
+ * Das Teilen-Bild: neun Gestaltungen, gezeichnet in festen Bildpunkten. Was die App in der
  * Vorschau zeigt, ist genau das Bild, das sie teilt.
  */
 
-enum class PictureDesign(private val de: String, private val en: String, val trip: Boolean, val width: Int, val height: Int, val map: Boolean = false) {
-    MAP("Karte", "Map", false, 1080, 1350, map = true),
-    SPEED("Farbspur", "Speed track", false, 1080, 1350, map = true),
-    POSTER("Poster", "Poster", false, 1080, 1350),
-    NIGHT("Nacht", "Night", false, 1080, 1350),
-    STORY("Story", "Story", false, 1080, 1920),
-    STICKER("Sticker", "Sticker", false, 1080, 540),
-    TRIP_MAP("Reisekarte", "Trip map", true, 1080, 1350, map = true),
-    TRIP_DAYS("Tageskacheln", "Day tiles", true, 1080, 1350),
+enum class PictureDesign(
+    private val de: String, private val en: String, val trip: Boolean,
+    /** Das Format, solange der Nutzer keines wählt; null: Die Größe ist fest. */
+    val format: PictureFormat?, val map: Boolean = false,
+) {
+    MAP("Karte", "Map", false, PictureFormat.R4_5, map = true),
+    SPEED("Farbspur", "Speed track", false, PictureFormat.R4_5, map = true),
+    POSTER("Poster", "Poster", false, PictureFormat.R4_5),
+    NIGHT("Nacht", "Night", false, PictureFormat.R4_5),
+    STORY("Story", "Story", false, PictureFormat.R9_16),
+    STICKER("Sticker", "Sticker", false, null),
+    TRIP_MAP("Reisekarte", "Trip map", true, PictureFormat.R4_5, map = true),
+    TRIP_DAYS("Tageskacheln", "Day tiles", true, PictureFormat.R4_5),
+    TRIP_STORY("Reise-Story", "Trip story", true, PictureFormat.R9_16),
     ;
 
     val label: String get() = tr(de, en)
 
     /** Eine Zahl steht groß; welche, ist wählbar. */
     val hasHero: Boolean get() = this == NIGHT || this == STICKER
+
+    /** Ein eigenes Foto kann den Hintergrund bilden. */
+    val takesPhoto: Boolean get() = this == POSTER || this == NIGHT || this == STORY || this == TRIP_STORY
+}
+
+/** Seitenverhältnisse des Bildes, von hoch nach breit. Die kürzere Seite hat immer 1080 Bildpunkte. */
+enum class PictureFormat(val label: String, val width: Int, val height: Int) {
+    R9_16("9:16", 1080, 1920), R2_3("2:3", 1080, 1620), R3_4("3:4", 1080, 1440), R4_5("4:5", 1080, 1350),
+    R1_1("1:1", 1080, 1080), R4_3("4:3", 1440, 1080), R3_2("3:2", 1620, 1080), R16_9("16:9", 1920, 1080),
 }
 
 /** Eine Etappe auf dem Bild. [day] zählt die Kalendertage, die auf dem Bild sind. */
@@ -73,8 +90,13 @@ class PictureStage(val track: ShareTrack, val day: Int, val color: Int, val name
 /** Lage eines Fotos: [zoom] ab 1 (füllt das Bild gerade), [x] und [y] von -1 bis 1 (Rand zu Rand). */
 data class PhotoPlace(val zoom: Float = 1f, val x: Float = 0f, val y: Float = 0f)
 
+/** Größe der Spur (1 füllt den freien Platz) und ihre Verschiebung in Anteilen der Bildseiten. */
+data class TrackPlace(val size: Float = 1f, val x: Float = 0f, val y: Float = 0f)
+
 class PictureContent(
     val design: PictureDesign,
+    /** Gilt nicht für Entwürfe mit fester Größe. */
+    val format: PictureFormat,
     val stages: List<PictureStage>,
     val title: String,
     val figures: Set<ShareFigure>,
@@ -85,10 +107,18 @@ class PictureContent(
     val mark: Boolean,
     val photo: Bitmap?,
     val photoPlace: PhotoPlace,
-)
+    val trackPlace: TrackPlace,
+) {
+    val width: Int get() = if (design.format == null) 1080 else format.width
+    val height: Int get() = if (design.format == null) 540 else format.height
+}
 
 /** Ein gezeichnetes Bild und die Kacheln, die dabei fehlten. */
-class DrawnPicture(val bitmap: Bitmap, val needed: Set<TileKey>, val missing: Set<TileKey>)
+class DrawnPicture(
+    val bitmap: Bitmap, val needed: Set<TileKey>, val missing: Set<TileKey>,
+    /** Wo im Bild das Foto liegt; null ohne Foto. */
+    val photoArea: RectF?,
+)
 
 private val INK = 0xFF171D1B.toInt()
 private val INK2 = 0xFF4A5551.toInt()
@@ -171,7 +201,7 @@ private fun sportLine(session: Session): String =
 
 /** Zeichnet das Bild; [tile] liefert, was an Kacheln da ist. */
 fun drawPicture(content: PictureContent, tile: (TileKey) -> Bitmap?): DrawnPicture {
-    val bitmap = Bitmap.createBitmap(content.design.width, content.design.height, Bitmap.Config.ARGB_8888)
+    val bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
     val painter = Painter(Canvas(bitmap), content, tile)
     when (content.design) {
         PictureDesign.MAP -> painter.map()
@@ -182,8 +212,9 @@ fun drawPicture(content: PictureContent, tile: (TileKey) -> Bitmap?): DrawnPictu
         PictureDesign.STICKER -> painter.sticker()
         PictureDesign.TRIP_MAP -> painter.tripMap()
         PictureDesign.TRIP_DAYS -> painter.tripDays()
+        PictureDesign.TRIP_STORY -> painter.tripStory()
     }
-    return DrawnPicture(bitmap, painter.needed, painter.missing)
+    return DrawnPicture(bitmap, painter.needed, painter.missing, painter.photoArea)
 }
 
 private enum class Look(saturation: Float, slope: Float, intercept: Float) {
@@ -204,8 +235,9 @@ private enum class Look(saturation: Float, slope: Float, intercept: Float) {
 private class Painter(val canvas: Canvas, val content: PictureContent, val tile: (TileKey) -> Bitmap?) {
     val needed = LinkedHashSet<TileKey>()
     val missing = LinkedHashSet<TileKey>()
-    val w = content.design.width.toFloat()
-    val h = content.design.height.toFloat()
+    var photoArea: RectF? = null
+    val w = content.width.toFloat()
+    val h = content.height.toFloat()
     val stages = content.stages
     val sessions = stages.map { it.track.session }
     val figures = ShareFigure.entries.filter { it in content.figures }.mapNotNull { figureText(it, sessions) }
@@ -251,11 +283,47 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         canvas.drawText(shown, x, y, paint)
     }
 
-    fun mark(x: Float, y: Float, color: Int, align: Paint.Align = Paint.Align.RIGHT) {
-        if (content.mark) text(App.name, x, y, 22f, color, 650, align, 0.5f)
+    /** Name und Symbol der App in der Ecke unten rechts, [inset] vom Rand. */
+    fun mark(color: Int, inset: Float = 28f) {
+        if (!content.mark) return
+        val icon = 40f
+        val left = w - inset - icon
+        val top = h - inset - icon
+        text(App.name, left - 10, top + icon / 2 + 8, 22f, color, 650, Paint.Align.RIGHT, 0.5f)
+        val drawable = App.instance.getDrawable(R.mipmap.ic_launcher) as? AdaptiveIconDrawable ?: return
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(left, top, left + icon, top + icon, 9f, 9f, Path.Direction.CW) })
+        // Die Ebenen eines solchen Symbols ragen ringsum um ein Viertel über das Sichtbare hinaus.
+        val over = icon * AdaptiveIconDrawable.getExtraInsetFraction()
+        for (layer in listOfNotNull(drawable.background, drawable.foreground)) {
+            layer.setBounds((left - over).roundToInt(), (top - over).roundToInt(), (left + icon + over).roundToInt(), (top + icon + over).roundToInt())
+            layer.draw(canvas)
+        }
+        canvas.restore()
     }
 
-    val markRoom: Float get() = if (content.mark) 170f else 0f
+    val markRoom: Float get() = if (content.mark) 215f else 0f
+
+    /** Legt das gewählte Foto formatfüllend in [area]; falsch, wenn keines gewählt ist. */
+    fun photo(area: RectF): Boolean {
+        val photo = content.photo ?: return false
+        photoArea = area
+        val place = content.photoPlace
+        val scale = max(area.width() / photo.width, area.height() / photo.height) * place.zoom
+        val pw = photo.width * scale
+        val ph = photo.height * scale
+        val left = area.centerX() - pw / 2 + place.x * (pw - area.width()) / 2
+        val top = area.centerY() - ph / 2 + place.y * (ph - area.height()) / 2
+        canvas.save()
+        canvas.clipRect(area)
+        canvas.drawBitmap(photo, null, RectF(left, top, left + pw, top + ph), Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+        return true
+    }
+
+    /** Dunkelt nach unten hin ab, damit helle Schrift auf jedem Foto lesbar ist. */
+    fun shade(from: Float, to: Float, start: Int, end: Int) =
+        canvas.drawRect(0f, from, w, to, Paint().apply { shader = LinearGradient(0f, from, 0f, to, start, end, Shader.TileMode.CLAMP) })
 
     fun columns(count: Int, least: Int, most: Int): Int = if (count <= most) max(count, least) else (count + 1) / 2
     fun rows(count: Int, least: Int, most: Int): Int = if (count == 0) 0 else (count + columns(count, least, most) - 1) / columns(count, least, most)
@@ -411,16 +479,28 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
     val track get() = stages.first().track
     val session get() = track.session
 
-    fun area(left: Float, top: Float, width: Float, height: Float) =
-        fitView(track.box, left.toDouble(), top.toDouble(), width.toDouble(), height.toDouble())
+    /** Der Platz für die Spur, nach Wunsch des Nutzers verkleinert und verschoben. */
+    fun placed(left: Float, top: Float, width: Float, height: Float): RectF {
+        val place = content.trackPlace
+        val cx = left + width / 2 + place.x * w
+        val cy = top + height / 2 + place.y * h
+        val rw = max(width, 40f) * place.size / 2
+        val rh = max(height, 40f) * place.size / 2
+        return RectF(cx - rw, cy - rh, cx + rw, cy + rh)
+    }
+
+    fun fit(box: WorldBox, area: RectF) =
+        fitView(box, area.left.toDouble(), area.top.toDouble(), area.width().toDouble(), area.height().toDouble())
+
+    fun area(left: Float, top: Float, width: Float, height: Float) = fit(track.box, placed(left, top, width, height))
 
     fun map() {
         val rows = rows(figures.size, 4, 5)
         val profile = track.altitudeProfile
-        val mapHeight = 900f - rows * 100 + if (profile == null) 170 else 0
+        val mapHeight = h - 450 - rows * 100 + if (profile == null) 170 else 0
         val color = sportColor(session.sport.group)
         canvas.drawColor(WHITE)
-        val view = area(90f, 90f, w - 180, mapHeight - 190)
+        val view = area(60f, 60f, w - 120, mapHeight - 145)
         tiles(view, RectF(0f, 0f, w, mapHeight), Look.MUTED, 1.15)
         val path = trackPath(track, view)
         canvas.drawPath(path, line(WHITE, 15f, 0.95f))
@@ -438,15 +518,15 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             canvas.drawPath(profilePath(profile, 60f, top, w - 120, 140f, closed = false), line(color, 3.5f))
             text(tr("Höhe ", "Altitude ") + altitudeRange(track), 60f, h - 38, 22f, INK3, 500)
         }
-        mark(w - 60, h - 38, INK3)
+        mark(INK3)
     }
 
     fun speed() {
         val top = speedTop(track.speed) ?: 1.0
         val rows = rows(figures.size, 4, 5)
-        val mapHeight = 1040f - rows * 84
+        val mapHeight = h - 330 - rows * 84
         canvas.drawColor(WHITE)
-        val view = area(110f, 150f, w - 220, mapHeight - 260)
+        val view = area(60f, 125f, w - 120, mapHeight - 210)
         tiles(view, RectF(0f, 0f, w, mapHeight), Look.GREY, 1.15)
         canvas.drawPath(trackPath(track, view), line(WHITE, 16f))
         levelTrack(track, view, shareLevels(track.speed, 0.0, top, BLUES.size), BLUES, 9f)
@@ -464,8 +544,8 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             text(number(top * i / BLUES.size) + if (i == BLUES.size - 1) "+" else "", 40f + i * 60, 90f, 17f, INK2, 500)
         }
         text(sportLine(session).uppercase(Texts.locale), 60f, mapHeight + 40, 20f, INK3, 600, spacing = 1.4f, room = w - 120)
-        text(content.title, 60f, mapHeight + 88, 46f, INK, 700, spacing = -0.5f, room = w - 120 - markRoom)
-        mark(w - 60, mapHeight + 88, INK3)
+        text(content.title, 60f, mapHeight + 88, 46f, INK, 700, spacing = -0.5f, room = w - 120)
+        mark(INK3)
         val base = mapHeight + 218
         track.speedProfile?.let { profile ->
             val n = profile.values.size
@@ -487,13 +567,17 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         val paper = 0xFFF5F0E6.toInt()
         val ink = 0xFF1C1B19.toInt()
         val rows = rows(figures.size, 3, 5)
-        val lift = (rows - 1).coerceAtLeast(0) * 90f - if (rows == 0) 90 else 0
+        // Unten rechts im Rahmen steht der Schriftzug; dafür rückt alles etwas nach oben.
+        val lift = (rows - 1).coerceAtLeast(0) * 90f + (if (content.mark) 36 else 0) + (1350 - h) - if (rows == 0) 90 else 0
         canvas.drawColor(paper)
-        canvas.drawRect(40f, 40f, w - 40, h - 40, line(ink, 2f).apply { strokeJoin = Paint.Join.MITER })
         val profile = track.altitudeProfile
+        val hasPhoto = photo(RectF(40f, 40f, w - 40, (if (profile != null) 858f else 1018f) - lift))
+        canvas.drawRect(40f, 40f, w - 40, h - 40, line(ink, 2f).apply { strokeJoin = Paint.Join.MITER })
         val trackHeight = 690f - lift + if (profile == null) 160 else 0
-        val view = area(150f, 150f, w - 300, trackHeight - 40)
-        canvas.drawPath(trackPath(track, view), line(ink, 6f))
+        val view = area(85f, 90f, w - 170, trackHeight + 60)
+        val path = trackPath(track, view)
+        if (hasPhoto) canvas.drawPath(path, line(0xFF000000.toInt(), 15f, 0.45f, blur = 8f))
+        canvas.drawPath(path, line(if (hasPhoto) WHITE else ink, if (hasPhoto) 7f else 6f))
         dot(view.x(track.x[0]), view.y(track.y[0]), 13f, YELLOW, ink, 4f)
         if (profile != null) {
             canvas.drawPath(profilePath(profile, 110f, 880 - lift, w - 220, 106f, closed = true), fill(ink, 0.9f))
@@ -505,24 +589,34 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         val place = degrees(track.startLat, "N", "S") + "   " + degrees(track.startLon, tr("O", "E"), "W")
         text("$place   ·   ${sportLine(session)}", 110f, 1166 - lift, 22f, ink, 500, spacing = 1f, room = w - 220)
         figures(figures, 110f, 1250 - lift, w - 220, 52f, 3, 5, 90f, ink, ink, capitals = true)
-        mark(w - 110, 104f, ink)
+        mark(ink, inset = 54f)
     }
 
     fun night() {
         val rest = figures.filter { it.figure != hero?.figure }
         val rows = rows(rest.size, 4, 5)
-        val lift = (rows - 1).coerceAtLeast(0) * 96f - if (rows == 0) 96 else 0
+        val lift = (rows - 1).coerceAtLeast(0) * 96f + (1350 - h) - if (rows == 0) 96 else 0
         canvas.drawColor(NIGHT_BG)
-        text(sportLine(session).uppercase(Texts.locale), 60f, 110f, 24f, NIGHT_INK, 600, spacing = 1.6f, room = w - 120)
+        val hasPhoto = photo(RectF(0f, 0f, w, h))
+        if (hasPhoto) shade(0f, h, 0x8C0B0F0E.toInt(), 0xE00B0F0E.toInt())
+        val soft = if (hasPhoto) 0xFFD5DBD8.toInt() else NIGHT_INK
+        text(sportLine(session).uppercase(Texts.locale), 60f, 110f, 24f, soft, 600, spacing = 1.6f, room = w - 120)
+        var heroWidth = 0f
         hero?.let {
             val unit = listOf(it.unit, if (it.figure == ShareFigure.ASCENT) tr("bergauf", "uphill") else it.label).filter(String::isNotEmpty).joinToString(" ")
             val unitWidth = width(unit, 44f, 500)
             val numberWidth = min(width(it.number, 150f, 750), w - 140 - unitWidth)
             text(it.number, 60f, 248f, 150f, WHITE, 750, room = numberWidth + 1, smallest = 0.3f)
             text(unit, 60 + numberWidth + 18, 248f, 44f, WHITE, 500)
+            heroWidth = numberWidth + 18 + unitWidth
         }
         val profile = track.altitudeProfile
-        val view = area(110f, 350f, w - 220, 460 - lift + if (profile == null) 230 else 0)
+        // Unter der großen Zahl oder neben ihr, je nachdem, wo die Spur größer wird.
+        val bottom = (if (profile == null) 1140f else 890f) - lift
+        val beside = 60 + heroWidth + 60
+        val below = area(75f, 315f, w - 150, bottom - 315)
+        val aside = area(beside, 90f, w - 75 - beside, bottom - 90)
+        val view = if (w - 75 - beside > 200 && aside.scale > below.scale || bottom < 400) aside else below
         val path = trackPath(track, view)
         canvas.drawPath(path, line(YELLOW2, 16f, 0.35f, blur = 14f))
         canvas.drawPath(path, line(NIGHT_BG, 15f))
@@ -538,47 +632,40 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
                 val height = (8 + (profile.values[k] - low) / (high - low) * 162).toFloat()
                 canvas.drawRect(60 + k * bar, top + 170 - height, 60 + (k + 1) * bar + 0.4f, top + 170, fill(AMBER[levels[k]]))
             }
-            text(altitudeRange(track) + tr(" · je heller, desto höher", " · the brighter, the higher"), 60f, top + 204, 20f, NIGHT_INK, 500)
-            text(shownKm(track), w - 60, top + 204, 20f, NIGHT_INK, 500, Paint.Align.RIGHT)
+            text(altitudeRange(track) + tr(" · je heller, desto höher", " · the brighter, the higher"), 60f, top + 204, 20f, soft, 500)
+            text(shownKm(track), w - 60, top + 204, 20f, soft, 500, Paint.Align.RIGHT)
         } else {
             canvas.drawPath(path, line(AMBER[4], 8f))
         }
         dot(view.x(track.x.last()), view.y(track.y.last()), 11f, WHITE, WHITE, 1f)
         dot(view.x(track.x[0]), view.y(track.y[0]), 11f, NIGHT_BG, WHITE, 5f)
-        figures(rest, 60f, 1226 - lift, w - 120, 44f, 4, 5, 96f, WHITE, NIGHT_INK)
-        text(content.title, 60f, h - 34, 24f, NIGHT_INK, 600, room = w - 120 - markRoom)
-        mark(w - 60, h - 34, NIGHT_INK)
+        figures(rest, 60f, 1226 - lift, w - 120, 44f, 4, 5, 96f, WHITE, soft)
+        text(content.title, 60f, h - 34, 24f, soft, 600, room = w - 120 - markRoom)
+        mark(soft)
     }
 
     fun story() {
-        val photo = content.photo
-        if (photo != null) {
-            val place = content.photoPlace
-            val scale = max(w / photo.width, h / photo.height) * place.zoom
-            val pw = photo.width * scale
-            val ph = photo.height * scale
-            val left = (w - pw) / 2 + place.x * (pw - w) / 2
-            val top = (h - ph) / 2 + place.y * (ph - h) / 2
-            canvas.drawBitmap(photo, null, RectF(left, top, left + pw, top + ph), Paint(Paint.FILTER_BITMAP_FLAG))
-        } else {
-            drawRidges()
-        }
-        val shade = Paint().apply { shader = LinearGradient(0f, h - 1000, 0f, h, 0x00000000, 0xB8000000.toInt(), Shader.TileMode.CLAMP) }
-        canvas.drawRect(0f, h - 1000, w, h, shade)
+        if (!photo(RectF(0f, 0f, w, h))) drawRidges()
+        shade(h - 1000, h, 0x00000000, 0xB8000000.toInt())
         // Oben und unten bleiben 250 px frei: Dort liegen in Story-Ansichten Profilzeile und Antwortfeld.
         val rows = rows(figures.size, 3, 4)
-        val lift = (rows - 1).coerceAtLeast(0) * 98f - if (rows == 0) 98 else 0
-        val view = area(100f, 990 - lift, 520f, 320f)
+        val lift = (rows - 1).coerceAtLeast(0) * 98f + storyShift - if (rows == 0) 98 else 0
+        val view = area(90f, storyTop, w - 180, 1330 - lift - storyTop)
         val path = trackPath(track, view)
         canvas.drawPath(path, line(0xFF000000.toInt(), 14f, 0.35f, blur = 8f))
         canvas.drawPath(path, line(WHITE, 7f))
         dot(view.x(track.x[0]), view.y(track.y[0]), 11f, YELLOW2, WHITE, 4f)
         val soft = 0xD0FFFFFF.toInt()
-        text(sportLine(session).uppercase(Texts.locale), 90f, 1410 - lift, 24f, soft, 600, spacing = 1.6f, room = w - 180 - markRoom)
-        mark(w - 90, 1410 - lift, soft)
+        text(sportLine(session).uppercase(Texts.locale), 90f, 1410 - lift, 24f, soft, 600, spacing = 1.6f, room = w - 180)
+        mark(soft)
         text(content.title, 90f, 1494 - lift, 84f, WHITE, 750, spacing = -1f, room = w - 180)
         figures(figures, 90f, 1580 - lift, w - 180, 50f, 3, 4, 98f, WHITE, soft)
     }
+
+    /** Die Maße der Story gelten für 9:16 mit freiem Rand unten; andere Formate brauchen diesen Rand nicht. */
+    val storyShift: Float get() = if (h >= 1900) 0f else 1720 - h
+
+    val storyTop: Float get() = if (h >= 1900) 270f else 80f
 
     /** Hintergrund, solange kein Foto gewählt ist: Himmel und Bergrücken. */
     fun drawRidges() {
@@ -586,7 +673,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             0f, 0f, 0f, h, intArrayOf(0xFF27506B.toInt(), 0xFFD98A5A.toInt(), 0xFFF3C98B.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
         )
         canvas.drawRect(0f, 0f, w, h, Paint().apply { shader = sky })
-        val ridges = listOf(Triple(1060, 150, 0xFF6D6A80), Triple(1210, 190, 0xFF4D5266), Triple(1400, 220, 0xFF2F3A48), Triple(1620, 160, 0xFF1B2530))
+        val ridges = listOf(Triple(1060 * h / 1920, 150, 0xFF6D6A80), Triple(1210 * h / 1920, 190, 0xFF4D5266), Triple(1400 * h / 1920, 220, 0xFF2F3A48), Triple(1620 * h / 1920, 160, 0xFF1B2530))
         for ((k, ridge) in ridges.withIndex()) {
             val path = Path().apply { moveTo(0f, h) }
             for (x in 0..w.toInt() step 12) {
@@ -603,7 +690,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
     fun sticker() {
         val ink = if (content.lightInk) WHITE else INK
         val halo = if (content.lightInk) 0xFF000000.toInt() else WHITE
-        val view = area(60f, 60f, 400f, 420f)
+        val view = area(40f, 40f, 460f, 460f)
         val path = trackPath(track, view)
         canvas.drawPath(path, line(halo, 13f, 0.3f, blur = 7f))
         canvas.drawPath(path, line(ink, 7f))
@@ -611,7 +698,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         val room = w - x - 40
         val rest = figures.filter { it.figure != hero?.figure }
         val lines = (rest.size + 2) / 3
-        var y = 270f - lines * 45 // Block senkrecht etwa mittig
+        var y = 246f - lines * 45 // Block senkrecht etwa mittig
         text(content.title, x, y, 56f, ink, 750, spacing = -0.5f, room = room)
         hero?.let {
             y += 106
@@ -631,9 +718,8 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
                 text(f.value, cx, cy, size, ink, 650)
                 text(f.label, cx, cy + 27, 19f, ink, 500, room = column - 12)
             }
-            y += (lines - 1) * 76 + 27
         }
-        mark(x, y + 48, ink, Paint.Align.LEFT)
+        mark(ink)
     }
 
     // ---------- Reise ----------
@@ -664,16 +750,16 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
 
     fun tripMap() {
         val rows = rows(figures.size, 4, 5)
-        // Bei wenigen Etappen bekommt die Karte den Platz, den die Liste nicht braucht.
-        val spare = max(0f, h - 80 - (650 + 156 + 22) - (stages.size + 1) / 2 * 132)
-        val mapHeight = 650f - rows * 84 + spare
+        val listRows = (stages.size + listColumns - 1) / listColumns
+        // Die Karte bekommt, was die Liste nicht braucht, mindestens aber gut zwei Fünftel.
+        val mapHeight = max(h - 80 - (178 + rows * 84) - listRows * 132, h * 0.42f)
         canvas.drawColor(WHITE)
         val far = farStages(stages.map { it.track.box }, (w / mapHeight).toDouble())
         val near = stages.indices.filter { it !in far }
         val box = boxOf(near.map { stages[it].track.box })
         // Ist etwas abseits, bleibt rechts Platz für das Lagekärtchen.
-        val right = if (far.isEmpty()) 80.0 else 360.0
-        val view = fitView(box, 80.0, 60.0, w - 80 - right, mapHeight - 150.0)
+        val right = if (far.isEmpty()) 55f else 345f
+        val view = fit(box, placed(55f, 55f, w - 55 - right, mapHeight - 140))
         tiles(view, RectF(0f, 0f, w, mapHeight), Look.MUTED, 1.0)
         val paths = near.map { trackPath(stages[it].track, view) }
         for (p in paths) canvas.drawPath(p, line(WHITE, 13f))
@@ -688,14 +774,14 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         figures(figures, 60f, mapHeight + 186, w - 120, 40f, 4, 5, 84f)
         val top = mapHeight + 156 + rows * 84
         rect(60f, top, w - 120, 2f, 0xFFDDE3DF.toInt())
-        stageList(top + 22, h - 80)
-        if (tripLow != null && tripHigh != null && stages.size <= 6) {
+        val profiles = stageList(top + 22, h - 80)
+        if (tripLow != null && tripHigh != null && profiles) {
             text(
                 tr("Höhenprofile im selben Maßstab, ${number(tripLow)} bis ${number(tripHigh)} m", "Elevation at the same scale, ${number(tripLow)} to ${number(tripHigh)} m"),
                 60f, h - 38, 20f, INK3, 500,
             )
         }
-        mark(w - 60, h - 38, INK3)
+        mark(INK3)
     }
 
     /** Lagekärtchen: die ganze Reise klein, der Ausschnitt der großen Karte als Rahmen. */
@@ -726,14 +812,16 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         text(tr("Tag $days · rund $rounded km entfernt", "Day $days · about $rounded km away"), ix + 10, iy + ih - 13, 17f, INK2, 600, room = iw - 20)
     }
 
-    /** Alle Etappen in zwei Spalten; je mehr es sind, desto knapper. */
-    fun stageList(top: Float, bottom: Float) {
-        val most = 2 * ((bottom - top) / 48).toInt()
+    val listColumns: Int get() = ((w - 80) / 480).toInt()
+
+    /** Wahr, wenn Platz für die kleinen Höhenprofile war. Alle Etappen in Spalten; je mehr es sind, desto knapper. */
+    fun stageList(top: Float, bottom: Float): Boolean {
+        val most = listColumns * ((bottom - top) / 48).toInt()
         val hidden = if (stages.size > most) stages.size - most + 1 else 0
         val shown = stages.dropLast(hidden)
-        val rows = ceil((shown.size + if (hidden > 0) 1 else 0) / 2f)
+        val rows = ceil((shown.size + if (hidden > 0) 1 else 0) / listColumns.toFloat())
         val row = min(132f, (bottom - top) / rows)
-        fun place(i: Int) = (60f + i % 2 * 500) to (top + i / 2 * row)
+        fun place(i: Int) = (60 + i % listColumns * (w - 80) / listColumns) to (top + i / listColumns * row)
         for ((i, stage) in shown.withIndex()) {
             val (x, y) = place(i)
             if (row >= 104) {
@@ -758,6 +846,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             val (x, y) = place(shown.size)
             text(tr("und $hidden weitere", "and $hidden more"), x + 46, y + 29, 21f, INK3, 500)
         }
+        return row >= 104
     }
 
     fun tripDays() {
@@ -768,7 +857,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         figures(figures, 60f, 232f, w - 120, 42f, 4, 5, 84f)
         val top = 196f + rows * 84
         val hasBand = tripLow != null && tripHigh != null
-        val bottom = if (hasBand) 1070f else 1270f
+        val bottom = if (hasBand) h - 280 else h - 80
 
         val most = 24
         val hidden = if (stages.size > most) stages.size - most + 1 else 0
@@ -780,7 +869,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             val lines = (cells + columns - 1) / columns
             return (w - 120 - gap * (columns - 1)) / columns to (bottom - top - gap * (lines - 1)) / lines
         }
-        val columns = (1..6).maxBy { val (a, b) = cell(it); min(a / 306, b / 372) }
+        val columns = (1..12).maxBy { val (a, b) = cell(it); min(a / 306, b / 372) }
         val (cw, ch) = cell(columns)
         val f = min(cw / 306, ch / 372).coerceIn(0.45f, 1.3f)
         // Eine Schriftgröße für alle Kacheln, sonst wirkt die Reihe unruhig.
@@ -793,8 +882,8 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             val i = shown.size
             text(tr("und $hidden weitere", "and $hidden more"), 60 + i % columns * (cw + gap) + cw / 2, top + i / columns * (ch + gap) + ch / 2, 20f, INK3, 500, Paint.Align.CENTER, room = cw - 10)
         }
-        if (hasBand) altitudeBand(1118f, 130f, tripLow!!, tripHigh!!)
-        mark(w - 60, h - 34, INK3)
+        if (hasBand) altitudeBand(h - 232, 130f, tripLow!!, tripHigh!!)
+        mark(INK3)
     }
 
     fun dayTile(stage: PictureStage, x: Float, y: Float, cw: Float, ch: Float, f: Float, lineSize: Float) {
@@ -843,5 +932,63 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             x += width + gap
         }
         text(tr("${number(low)} bis ${number(high)} m", "${number(low)} to ${number(high)} m"), 60f, h - 34, 20f, INK3, 500)
+    }
+
+    /** Alle Etappen über einem Foto. Liegen Tage weit auseinander, bekommt jede Etappe ihre eigene Zeichnung. */
+    fun tripStory() {
+        if (!photo(RectF(0f, 0f, w, h))) drawRidges()
+        shade(400f, h, 0x00000000, 0xD0000000.toInt())
+        val rows = rows(figures.size, 3, 4)
+        val hasBand = tripLow != null && tripHigh != null
+        val lift = (rows - 1).coerceAtLeast(0) * 98f + storyShift - if (rows == 0) 98 else 0
+        val area = placed(90f, storyTop, w - 180, (if (hasBand) 1205f else 1330f) - lift - storyTop)
+        val top = area.top
+        val bottom = area.bottom
+        fun stroke(path: Path, color: Int, width: Float) {
+            canvas.drawPath(path, line(0xFF000000.toInt(), width * 2, 0.4f, blur = 8f))
+            canvas.drawPath(path, line(WHITE, width + 5))
+            canvas.drawPath(path, line(color, width))
+        }
+        if (farStages(stages.map { it.track.box }, (area.width() / area.height()).toDouble()).isEmpty()) {
+            val view = fit(boxOf(stages.map { it.track.box }), RectF(area.left + 20, top + 20, area.right - 20, bottom - 20))
+            for (stage in stages) stroke(trackPath(stage.track, view), stage.color, 7f)
+            val spots = badgeSpots(stages.map { it.track }.map { t -> FloatArray(t.x.size * 2) { if (it % 2 == 0) view.x(t.x[it / 2]) else view.y(t.y[it / 2]) } })
+            for ((i, stage) in stages.withIndex()) badge(spots[i].first, spots[i].second, "${stage.day}", stage.color, 20f)
+        } else {
+            val most = 20
+            val hidden = if (stages.size > most) stages.size - most + 1 else 0
+            val shown = stages.dropLast(hidden)
+            val cells = shown.size + if (hidden > 0) 1 else 0
+            fun cell(columns: Int): Pair<Float, Float> = area.width() / columns to (bottom - top) / ((cells + columns - 1) / columns)
+            val columns = (1..10).maxBy { val (a, b) = cell(it); min(a, b) }
+            val (cw, ch) = cell(columns)
+            val f = (min(cw, ch) / 280).coerceIn(0.45f, 1.3f)
+            for ((i, stage) in shown.withIndex()) {
+                val x = area.left + i % columns * cw
+                val y = top + i / columns * ch
+                val view = fitView(stage.track.box, x + 56.0 * f, y + 30.0 * f, cw - 96.0 * f, ch - 60.0 * f)
+                stroke(trackPath(stage.track, view), stage.color, 6 * f)
+                badge(x + 22 * f, y + 30 * f, "${stage.day}", stage.color, 20 * f)
+            }
+            if (hidden > 0) {
+                val i = shown.size
+                text(tr("und $hidden weitere", "and $hidden more"), area.left + (i % columns + 0.5f) * cw, top + (i / columns + 0.5f) * ch, 22f, WHITE, 600, Paint.Align.CENTER, room = cw - 10)
+            }
+        }
+        if (hasBand) {
+            val gap = if (stages.size <= 12) 6f else 2f
+            val total = stages.sumOf { max(it.track.meters, 1.0) }
+            var x = 90f
+            for (stage in stages) {
+                val width = ((w - 180 - gap * (stages.size - 1)) * max(stage.track.meters, 1.0) / total).toFloat()
+                stage.track.altitudeProfile?.let { canvas.drawPath(profilePath(it, x, 1240 - lift, width, 100f, tripLow!!, tripHigh!!, closed = true), fill(stage.color, 0.95f)) }
+                x += width + gap
+            }
+        }
+        val soft = 0xD0FFFFFF.toInt()
+        text(tripLine(), 90f, 1410 - lift, 24f, soft, 600, spacing = 1.6f, room = w - 180)
+        mark(soft)
+        text(content.title, 90f, 1494 - lift, 84f, WHITE, 750, spacing = -1f, room = w - 180)
+        figures(figures, 90f, 1580 - lift, w - 180, 50f, 3, 4, 98f, WHITE, soft)
     }
 }
