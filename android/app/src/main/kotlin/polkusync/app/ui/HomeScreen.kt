@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.YearMonth
 import polkusync.app.App
+import polkusync.app.unassigned
 import polkusync.app.SyncSnapshot
 import polkusync.core.SessionSummary
 import polkusync.core.Source
@@ -86,9 +87,14 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onImport: () -> Unit,
     onTour: (List<String>) -> Unit,
+    onPhotos: () -> Unit,
 ) {
     var calendar by rememberSaveable { mutableStateOf(false) }
     val names by App.instance.names.names.collectAsState()
+    val photos by App.instance.photos.photos.collectAsState()
+    val photoCounts = remember(photos, summaries) { summaries.orEmpty().associate { s -> s.id to photos.count { it.belongsTo(s.startMs) } } }
+    val loose = remember(photos, summaries) { unassigned(photos, summaries.orEmpty()) }
+    val waiting = loose.count { !it.aside }
     // Mehrfachauswahl: mehrere Tage als eine Tour exportieren.
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -106,6 +112,7 @@ fun HomeScreen(
             summary = summary,
             title = names[summary.id]?.title(summary.sport.label) ?: summary.sport.label,
             route = names[summary.id]?.let { n -> n.route?.takeIf { n.custom != null } },
+            photos = photoCounts[summary.id] ?: 0,
             selected = if (selecting) summary.id in selectedIds else null,
             onClick = { if (selecting) toggle(summary.id) else onOpen(summary.id) },
             onLongClick = {
@@ -162,6 +169,9 @@ fun HomeScreen(
                             onClick = { more = false; selecting = true },
                         )
                         DropdownMenuItem(text = { Text(tr("Dateien importieren (FIT, ZIP)", "Import files (FIT, ZIP)")) }, onClick = { more = false; onImport() })
+                        if (loose.isNotEmpty()) {
+                            DropdownMenuItem(text = { Text(tr("Fotos zuordnen", "Assign photos")) }, onClick = { more = false; onPhotos() })
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -190,6 +200,25 @@ fun HomeScreen(
                         onGroups = { next -> groupNames = next.map { it.name } },
                         onYear = { year = it },
                     )
+                }
+                if (waiting > 0 && !selecting) {
+                    item(key = "photos") {
+                        Surface(
+                            onClick = onPhotos, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(AppIcons.Picture, null, Modifier.size(20.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    if (waiting == 1) tr("1 Foto wartet auf sein Workout", "1 photo is waiting for its workout")
+                                    else tr("$waiting Fotos warten auf ihr Workout", "$waiting photos are waiting for their workout"),
+                                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Icon(AppIcons.ChevronRight, null)
+                            }
+                        }
+                    }
                 }
                 if (calendar) {
                     val month = monthText?.let { YearMonth.parse(it) }
@@ -400,6 +429,7 @@ private fun WorkoutRow(
     title: String,
     /** Orte von Start und Ziel, wenn sie nicht schon im Titel stehen. */
     route: String?,
+    photos: Int,
     /** null: es wird gerade nichts ausgewählt. */
     selected: Boolean?,
     onClick: () -> Unit,
@@ -465,6 +495,13 @@ private fun WorkoutRow(
                     summary.stats[Stat.DURATION]?.let { Figure(duration(it)) }
                     summary.stats[Stat.ASCENT]?.takeIf { it >= 1 }?.let { Figure("↑ ${meters(it)}") }
                     summary.stats[Stat.HR_AVG]?.let { Figure("♥\uFE0E ${number(it)}") }
+                    if (photos > 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(AppIcons.Picture, tr("Fotos", "Photos"), Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(3.dp))
+                            Figure("$photos")
+                        }
+                    }
                 }
             }
         }

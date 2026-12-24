@@ -4,14 +4,18 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import polkusync.core.Converted
 import polkusync.core.TimelineEntry
 import polkusync.core.activityOfExport
+import polkusync.core.hex
 import polkusync.core.parseTimeline
+import polkusync.core.photoTime
 import polkusync.core.recoveryOfExport
 import polkusync.core.sleepOfExport
 import polkusync.core.tr
@@ -40,11 +44,18 @@ class ArchiveNotes(
     val gpxTwins: Int,
     /** GPX-Dateien ohne FIT-Datei daneben: nicht übernommen. */
     val gpxAlone: Int,
+    /** Routen, unverändert aufgehoben: Die App zeigt noch keine. */
     val routes: Int,
-    val images: Int,
+    /** Verschiedene Fotos, davon neu; Dateien, die ein anderes Foto genau wiederholen; unlesbare. */
+    val photos: Int,
+    val photosNew: Int,
+    /** Von den neuen: nach der Zeit eindeutig einem Workout zugeordnet. */
+    val photosMatched: Int,
+    val photosTwice: Int,
+    val photosFailed: Int,
     val others: Int,
 ) {
-    val leftBehind: Boolean get() = gpxAlone + routes + images > 0 || healthRejected + healthUnreadable > 0 || healthUnknownFields.isNotEmpty() || tracksMissing > 0
+    val leftBehind: Boolean get() = gpxAlone + photosFailed > 0 || healthRejected + healthUnreadable > 0 || healthUnknownFields.isNotEmpty() || tracksMissing > 0
 }
 
 class ImportReport(val results: List<ImportResult>, val archive: ArchiveNotes? = null) {
@@ -105,15 +116,23 @@ class ImportReport(val results: List<ImportResult>, val archive: ArchiveNotes? =
             out.add(tr("Unbekannte Felder, nicht übernommen: ${a.healthUnknownFields.joinToString()}.", "Unknown fields, not taken over: ${a.healthUnknownFields.joinToString()}."))
         }
         if (a.gpxAlone > 0) out.add(tr("${a.gpxAlone} GPX-Dateien ohne FIT-Datei: noch nicht übernommen.", "${a.gpxAlone} GPX files without a FIT file: not taken over yet."))
-        val later = listOfNotNull(
-            a.images.takeIf { it > 0 }?.let { tr("$it Bilder", "$it photos") },
-            a.routes.takeIf { it > 0 }?.let { tr("$it Routen", "$it routes") },
-        )
-        if (later.isNotEmpty()) {
+        if (a.photos > 0) {
+            val twice = if (a.photosTwice > 0) tr(" (${a.photosTwice} Dateien waren doppelt)", " (${a.photosTwice} files were duplicates)") else ""
+            out.add(tr("Fotos: ${a.photos} im Archiv, ${a.photosNew} neu$twice.", "Photos: ${a.photos} in the archive, ${a.photosNew} new$twice."))
+        }
+        if (a.photosNew > 0) {
+            val open = a.photosNew - a.photosMatched
+            out.add(
+                tr("${a.photosMatched} Fotos sind nach ihrer Zeit eindeutig einem Workout zugeordnet", "${a.photosMatched} photos clearly belong to a workout by their time and are assigned")
+                    + if (open > 0) tr(", $open warten auf deine Entscheidung.", ", $open are waiting for your decision.") else ".",
+            )
+        }
+        if (a.photosFailed > 0) out.add(tr("${a.photosFailed} Fotos sind nicht lesbar.", "${a.photosFailed} photos cannot be read."))
+        if (a.routes > 0) {
             out.add(
                 tr(
-                    "Noch nicht übernommen: ${later.joinToString(tr(" und ", " and "))}. Das Archiv aufbewahren; ein späterer Import holt sie nach, ohne etwas zu verdoppeln.",
-                    "Not taken over yet: ${later.joinToString(tr(" und ", " and "))}. Keep the archive; a later import fetches them without doubling anything.",
+                    "Routen: ${a.routes} gespeichert. Anzeigen kann ${App.name} sie noch nicht; das Archiv wird dafür nicht noch einmal gebraucht.",
+                    "Routes: ${a.routes} stored. ${App.name} cannot show them yet; the archive is not needed again for that.",
                 )
             )
         }
@@ -122,7 +141,7 @@ class ImportReport(val results: List<ImportResult>, val archive: ArchiveNotes? =
 }
 
 /** Liest FIT-Dateien und ZIP-Archive: einfache mit FIT-Dateien und den Konto-Export der Suunto-App. */
-class Importer(private val context: Context, private val library: Library, private val health: HealthStore) {
+class Importer(private val context: Context, private val library: Library, private val health: HealthStore, private val photos: PhotoStore) {
     suspend fun import(uris: List<Uri>, progress: (String) -> Unit = {}): ImportReport = withContext(Dispatchers.IO) {
         val results = ArrayList<ImportResult>()
         var notes: ArchiveNotes? = null
@@ -169,6 +188,10 @@ class Importer(private val context: Context, private val library: Library, priva
         var unreadable = 0
         var routes = 0
         var images = 0
+        val photosNew = HashSet<String>()
+        var photosFailed = 0
+        val photoHashes = HashSet<String>()
+        var lastPhotoTime: Long? = null
         var others = 0
         open(uri).buffered().use { input ->
             ZipInputStream(input).use { zip ->
@@ -197,14 +220,35 @@ class Importer(private val context: Context, private val library: Library, priva
                             unreadable += read.unreadable
                             timelines.getValue(folder).addAll(read.entries)
                         }
-                        lower.endsWith(".gpx") && folder == "routes" -> routes++
+                        lower.endsWith(".gpx") && folder == "routes" -> {
+                            keepRoute(readLimited(zip))
+                            routes++
+                        }
                         lower.endsWith(".gpx") -> gpxStems.add(stem(path))
-                        folder == "images" -> images++
+                        folder == "images" -> {
+                            images++
+                            progress(tr("Foto $images", "Photo $images"))
+                            val data = readLimited(zip)
+                            val id = hash(data)
+                            if (photoHashes.add(id)) {
+                                val time = photoTime(name, System.currentTimeMillis())
+                                when (photos.add(data, name, time, if (time == null) lastPhotoTime else null)) {
+                                    PhotoOutcome.NEW -> photosNew.add(id)
+                                    PhotoOutcome.KNOWN -> {}
+                                    PhotoOutcome.UNREADABLE -> photosFailed++
+                                }
+                                if (time != null) lastPhotoTime = time
+                            }
+                        }
                         else -> others++
                     }
                 }
             }
         }
+
+        // Nur neue Fotos: Was der Nutzer früher anders zugeordnet hat, bleibt.
+        val matched = suggestions(photos.photos.value.filter { it.id in photosNew }, library.summaries.value.orEmpty(), sureOnly = true)
+        if (matched.isNotEmpty()) photos.assign(matched.mapValues { it.value.startMs })
 
         // Zweiter Durchgang: Tracks für FIT-Dateien ohne Messreihen.
         val wanted = HashMap<String, String>()
@@ -236,7 +280,7 @@ class Importer(private val context: Context, private val library: Library, priva
         if (anyHealth) progress(tr("Gesundheitsdaten werden gespeichert …", "Storing the health data …"))
         val stored = if (anyHealth) health.addImported(activity.records, recovery.records, sleep.records) else null
 
-        if (fits == 0 && !anyHealth) {
+        if (fits == 0 && !anyHealth && images + routes == 0) {
             results.add(ImportResult(ImportOutcome.FAILED, zipName, tr("Archiv enthält weder FIT-Dateien noch Gesundheitsdaten", "The archive contains neither FIT files nor health data")))
         }
         val gpxAlone = gpxStems.count { it !in fitIds }
@@ -253,9 +297,25 @@ class Importer(private val context: Context, private val library: Library, priva
             gpxTwins = gpxStems.size - gpxAlone,
             gpxAlone = gpxAlone,
             routes = routes,
-            images = images,
+            photos = photoHashes.size,
+            photosNew = photosNew.size,
+            photosMatched = matched.size,
+            photosTwice = images - photoHashes.size,
+            photosFailed = photosFailed,
             others = others,
         )
+    }
+
+    private fun hash(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).hex().take(24)
+
+    /** Routen zeigt die App noch nicht; die Datei bleibt unverändert liegen, damit niemand das Archiv ein zweites Mal braucht. */
+    private fun keepRoute(data: ByteArray) {
+        val dir = File(context.filesDir, "routes").apply { mkdirs() }
+        val target = File(dir, "${hash(data)}.gpx")
+        if (target.exists()) return
+        val part = File(dir, "${target.name}.part")
+        part.writeBytes(data)
+        if (!part.renameTo(target)) throw java.io.IOException(tr("Route lässt sich nicht speichern", "The route cannot be stored"))
     }
 
     private fun readLimited(input: InputStream): ByteArray {

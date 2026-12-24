@@ -3,6 +3,7 @@ package polkusync.app.ui
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
@@ -69,6 +70,9 @@ enum class PictureDesign(
     TRIP_STORY("Reise-Story", "Trip story", true, PictureFormat.R9_16),
     ;
 
+    /** Schrift steht auf einem Foto oder auf durchsichtigem Grund: Eine Tönung dahinter hilft. */
+    val takesTint: Boolean get() = this == NIGHT || this == STORY || this == STICKER || this == TRIP_STORY
+
     val label: String get() = tr(de, en)
 
     /** Eine Zahl steht groß; welche, ist wählbar. */
@@ -108,6 +112,9 @@ class PictureContent(
     val photo: Bitmap?,
     val photoPlace: PhotoPlace,
     val trackPlace: TrackPlace,
+    /** Tönung hinter dem Datenblock: Farbe und Deckkraft (0 = keine). */
+    val tintColor: Int,
+    val tintAlpha: Float,
 ) {
     val width: Int get() = if (design.format == null) 1080 else format.width
     val height: Int get() = if (design.format == null) 540 else format.height
@@ -592,22 +599,33 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         mark(ink, inset = 54f)
     }
 
+    fun heroUnit(it: FigureText) =
+        listOf(it.unit, if (it.figure == ShareFigure.ASCENT) tr("bergauf", "uphill") else it.label).filter(String::isNotEmpty).joinToString(" ")
+
     fun night() {
         val rest = figures.filter { it.figure != hero?.figure }
         val rows = rows(rest.size, 4, 5)
         val lift = (rows - 1).coerceAtLeast(0) * 96f + (1350 - h) - if (rows == 0) 96 else 0
         canvas.drawColor(NIGHT_BG)
         val hasPhoto = photo(RectF(0f, 0f, w, h))
-        if (hasPhoto) shade(0f, h, 0x8C0B0F0E.toInt(), 0xE00B0F0E.toInt())
-        val soft = if (hasPhoto) 0xFFD5DBD8.toInt() else NIGHT_INK
+        val tinted = hasPhoto && tinted
+        if (tinted) shade(0f, h, 0x400B0F0E, 0x400B0F0E) else if (hasPhoto) shade(0f, h, 0x8C0B0F0E.toInt(), 0xE00B0F0E.toInt())
+        val strong = if (tinted) blockInk else WHITE
+        val soft = if (tinted) blockSoft else if (hasPhoto) 0xFFD5DBD8.toInt() else NIGHT_INK
+        if (tinted) {
+            val head = hero?.let { min(width(it.number, 150f, 750), w - 140 - width(heroUnit(it), 44f, 500)) + 18 + width(heroUnit(it), 44f, 500) } ?: 0f
+            val line = width(sportLine(session).uppercase(Texts.locale), 24f, 600, 1.6f)
+            tint(14f, 62f, min(w - 14, 90 + max(head, line)), if (hero == null) 140f else 286f)
+            tint(14f, (if (track.altitudeProfile == null) 1160f else 905f) - lift, w - 14, h - 14)
+        }
         text(sportLine(session).uppercase(Texts.locale), 60f, 110f, 24f, soft, 600, spacing = 1.6f, room = w - 120)
         var heroWidth = 0f
         hero?.let {
-            val unit = listOf(it.unit, if (it.figure == ShareFigure.ASCENT) tr("bergauf", "uphill") else it.label).filter(String::isNotEmpty).joinToString(" ")
+            val unit = heroUnit(it)
             val unitWidth = width(unit, 44f, 500)
             val numberWidth = min(width(it.number, 150f, 750), w - 140 - unitWidth)
-            text(it.number, 60f, 248f, 150f, WHITE, 750, room = numberWidth + 1, smallest = 0.3f)
-            text(unit, 60 + numberWidth + 18, 248f, 44f, WHITE, 500)
+            text(it.number, 60f, 248f, 150f, strong, 750, room = numberWidth + 1, smallest = 0.3f)
+            text(unit, 60 + numberWidth + 18, 248f, 44f, strong, 500)
             heroWidth = numberWidth + 18 + unitWidth
         }
         val profile = track.altitudeProfile
@@ -639,14 +657,15 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         }
         dot(view.x(track.x.last()), view.y(track.y.last()), 11f, WHITE, WHITE, 1f)
         dot(view.x(track.x[0]), view.y(track.y[0]), 11f, NIGHT_BG, WHITE, 5f)
-        figures(rest, 60f, 1226 - lift, w - 120, 44f, 4, 5, 96f, WHITE, soft)
+        figures(rest, 60f, 1226 - lift, w - 120, 44f, 4, 5, 96f, strong, soft)
         text(content.title, 60f, h - 34, 24f, soft, 600, room = w - 120 - markRoom)
         mark(soft)
     }
 
     fun story() {
         if (!photo(RectF(0f, 0f, w, h))) drawRidges()
-        shade(h - 1000, h, 0x00000000, 0xB8000000.toInt())
+        // Mit Tönung braucht nur noch der Schriftzug in der Ecke einen dunkleren Grund.
+        if (tinted) shade(h - 260, h, 0x00000000, 0x73000000) else shade(h - 1000, h, 0x00000000, 0xB8000000.toInt())
         // Oben und unten bleiben 250 px frei: Dort liegen in Story-Ansichten Profilzeile und Antwortfeld.
         val rows = rows(figures.size, 3, 4)
         val lift = (rows - 1).coerceAtLeast(0) * 98f + storyShift - if (rows == 0) 98 else 0
@@ -655,11 +674,29 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         canvas.drawPath(path, line(0xFF000000.toInt(), 14f, 0.35f, blur = 8f))
         canvas.drawPath(path, line(WHITE, 7f))
         dot(view.x(track.x[0]), view.y(track.y[0]), 11f, YELLOW2, WHITE, 4f)
-        val soft = 0xD0FFFFFF.toInt()
-        text(sportLine(session).uppercase(Texts.locale), 90f, 1410 - lift, 24f, soft, 600, spacing = 1.6f, room = w - 180)
-        mark(soft)
-        text(content.title, 90f, 1494 - lift, 84f, WHITE, 750, spacing = -1f, room = w - 180)
-        figures(figures, 90f, 1580 - lift, w - 180, 50f, 3, 4, 98f, WHITE, soft)
+        storyBlock(sportLine(session).uppercase(Texts.locale), rows, lift)
+    }
+
+    val tinted: Boolean get() = content.tintAlpha > 0
+
+    /** Auf heller Tönung steht dunkle Schrift. Was unter der Tönung liegt, ist unbekannt; gerechnet wird mit einem eher dunklen Foto. */
+    val blockInk: Int
+        get() = if (tinted && content.tintAlpha * Color.luminance(content.tintColor) + (1 - content.tintAlpha) * 0.15f > 0.35f) INK else WHITE
+    val blockSoft: Int get() = if (tinted) blockInk else 0xD0FFFFFF.toInt()
+
+    /** Die Tönung hinter dem Datenblock. */
+    fun tint(left: Float, top: Float, right: Float, bottom: Float) {
+        if (tinted) rect(left, top, right - left, bottom - top, content.tintColor, content.tintAlpha, 28f)
+    }
+
+    /** Datenblock der beiden Story-Entwürfe: Zeile, Titel, Zahlen. */
+    fun storyBlock(line: String, rows: Int, lift: Float) {
+        val last = if (rows == 0) 1494 - lift + 36 else 1580 - lift + (rows - 1) * 98 + 58
+        tint(50f, 1356 - lift, w - 50, last)
+        text(line, 90f, 1410 - lift, 24f, blockSoft, 600, spacing = 1.6f, room = w - 180)
+        text(content.title, 90f, 1494 - lift, 84f, blockInk, 750, spacing = -1f, room = w - 180)
+        figures(figures, 90f, 1580 - lift, w - 180, 50f, 3, 4, 98f, blockInk, blockSoft)
+        mark(0xD0FFFFFF.toInt())
     }
 
     /** Die Maße der Story gelten für 9:16 mit freiem Rand unten; andere Formate brauchen diesen Rand nicht. */
@@ -699,6 +736,8 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         val rest = figures.filter { it.figure != hero?.figure }
         val lines = (rest.size + 2) / 3
         var y = 246f - lines * 45 // Block senkrecht etwa mittig
+        val end = y + (if (hero != null) 106 else 0) + (if (rest.isEmpty()) 0 else 62 + (lines - 1) * 76 + 27) + 24
+        tint(x - 26, y - 66, w - 14, min(end, h - 74))
         text(content.title, x, y, 56f, ink, 750, spacing = -0.5f, room = room)
         hero?.let {
             y += 106
@@ -937,7 +976,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
     /** Alle Etappen über einem Foto. Liegen Tage weit auseinander, bekommt jede Etappe ihre eigene Zeichnung. */
     fun tripStory() {
         if (!photo(RectF(0f, 0f, w, h))) drawRidges()
-        shade(400f, h, 0x00000000, 0xD0000000.toInt())
+        if (tinted) shade(h - 260, h, 0x00000000, 0x73000000) else shade(400f, h, 0x00000000, 0xD0000000.toInt())
         val rows = rows(figures.size, 3, 4)
         val hasBand = tripLow != null && tripHigh != null
         val lift = (rows - 1).coerceAtLeast(0) * 98f + storyShift - if (rows == 0) 98 else 0
@@ -985,10 +1024,6 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
                 x += width + gap
             }
         }
-        val soft = 0xD0FFFFFF.toInt()
-        text(tripLine(), 90f, 1410 - lift, 24f, soft, 600, spacing = 1.6f, room = w - 180)
-        mark(soft)
-        text(content.title, 90f, 1494 - lift, 84f, WHITE, 750, spacing = -1f, room = w - 180)
-        figures(figures, 90f, 1580 - lift, w - 180, 50f, 3, 4, 98f, WHITE, soft)
+        storyBlock(tripLine(), rows, lift)
     }
 }

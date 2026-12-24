@@ -272,6 +272,15 @@ class Settings(context: Context) {
     }
 
     /** Ob der Name der App klein auf dem Teilen-Bild steht. */
+    /** Tönung hinter dem Datenblock: Farbe und Deckkraft in Prozent, 0 = aus. */
+    private val _shareTint = MutableStateFlow(Pair(prefs.getInt("shareTintColor", 0xFF000000.toInt()), prefs.getInt("shareTintPercent", 0)))
+    val shareTint: StateFlow<Pair<Int, Int>> = _shareTint
+
+    fun setShareTint(color: Int, percent: Int) {
+        prefs.edit().putInt("shareTintColor", color).putInt("shareTintPercent", percent).apply()
+        _shareTint.value = Pair(color, percent)
+    }
+
     private val _shareMark = MutableStateFlow(prefs.getBoolean("shareMark", true))
     val shareMark: StateFlow<Boolean> = _shareMark
 

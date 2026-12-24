@@ -1401,10 +1401,14 @@ zurückschreiben (14.4).
   Punkte nicht in zeitlicher Folge. Bei Workouts ohne GPS stehen dort nur
   Punkte auf (0, 0). Die FIT-Datei ist die bessere Quelle, wo sie Messreihen
   hat.
-- **Bilder.** Die Dateinamen enthalten eine Zeit, die aber unzuverlässig
-  ist: teils plausibel, teils in falscher Einheit, teils weit in der
-  Zukunft; nur ein kleiner Teil fällt in die Zeit eines Workouts. Eine
-  verlässliche Zuordnung von Bild zu Workout gibt das Archiv nicht her.
+- **Bilder.** Ohne EXIF und ohne Verweis auf ein Workout; nur der Dateiname
+  trägt eine Zeit. Fast jedes Bild liegt doppelt im Archiv (Inhalt gleich,
+  Name mit angehängter Nummer). Die meisten Zeiten sind plausibel, oft
+  Stunden nach dem Workout, also eher die des Hochladens. Namen im Januar
+  1970 sind Sekunden, die als Millisekunden gelesen wurden: mal 1000 ergibt
+  die echte Zeit auf rund eine Viertelstunde genau. Einzelne Zeiten weit in
+  der Zukunft lassen sich nicht zurückrechnen. **[ANNAHME]** Die Zeit ist
+  UTC.
 - **Entwicklerfelder.** Die FIT-Dateien tragen Zusatzfelder der Suunto-App
   (Beschreibung, Gefühl, Erholungszeit, EPOC, VO2max, Zonengrenzen). Sie
   bleiben in der gespeicherten Datei erhalten, werden aber noch nicht
@@ -1443,10 +1447,16 @@ Aufruf wie jeder Import: Dateiauswahl, "Öffnen mit" oder "Teilen".
   verschieben nicht, ab wann gelesen wird.
 - **Bericht:** Am Ende steht, was im Archiv lag und was davon neu war, was
   doppelt war, was addiert wurde und was nicht mitkam.
-- **Noch nicht übernommen:** Bilder (keine verlässliche Zuordnung), Routen
-  (die App hat noch keine Routen), Kontodaten, Kommentare und Reaktionen,
-  die Entwicklerfelder der FIT-Dateien. Das Archiv deshalb aufbewahren; ein
-  späterer Import desselben Archivs verdoppelt nichts.
+- **Fotos (seit dem Abend des 2026-12-24):** Jedes Bild einmal, unverändert.
+  Ein Foto wird sofort zugeordnet, wenn es während eines Workouts entstand
+  (eine Viertelstunde Spielraum) oder danach am selben Tag und es dort nur
+  dieses eine Workout gab. Nur vorgeschlagen werden: das letzte von mehreren
+  am selben Tag, ein späteres am selben Tag, eines aus den 36 Stunden davor.
+  Alles andere ordnet der Nutzer zu (core/Photos.kt, app/PhotoStore.kt).
+- **Routen:** unverändert aufgehoben (files/routes), noch nicht gezeigt.
+- **Noch nicht übernommen:** Kontodaten, Kommentare und Reaktionen. Die
+  Entwicklerfelder bleiben in den FIT-Dateien und werden noch nicht gezeigt.
+  Ein weiterer Import desselben Archivs verdoppelt nichts.
 
 **Geprüft:** Tests mit erfundenen Daten (core/SuuntoExportTest.kt) und ein
 Test, der das lokale Archiv ganz umwandelt (ohne Archiv übersprungen). Im

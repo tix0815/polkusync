@@ -47,9 +47,11 @@ owner and is used here only to say which watch this works with.
   reads the account data export you can request there (a ZIP) as a file,
   without going online. It takes over every workout, the daily activity,
   resources and sleep, adds nothing twice, lets data read from the watch take
-  precedence, and reports what the archive held and what was new. Photos and
-  routes from the archive are not taken over yet. Built and checked against
-  one real archive, in the emulator only.
+  precedence, and reports what the archive held and what was new. Photos
+  are assigned to their workout by time, unclear ones after asking; routes
+  are stored but not shown yet.
+- Photos per workout: from the import or from your gallery, also as the
+  background of a shared picture.
 - Health tab (after 0.3, not released yet): steps, active energy and heart
   rate from the watch's ten-minute blocks, and sleep (duration, deep sleep,
   quality, heart rate, time awake, sleep times and how regular they are), per
@@ -68,7 +70,7 @@ owner and is used here only to say which watch this works with.
   (map, track coloured by speed, poster, night, story, transparent sticker) and
   three for a trip of several days in one picture. Eight aspect ratios from
   9:16 to 16:9, your own photo as background (HEIC works) with a free crop,
-  adjustable track size. Title, up to ten figures, base map and a privacy zone
+  adjustable track size, optional tint behind the text. Title, up to ten figures, base map and a privacy zone
   are selectable.
 - Coordinates in decimal degrees, degrees-minutes, degrees-minutes-seconds
   and UTM.

@@ -70,6 +70,7 @@ import polkusync.app.SyncMode
 import polkusync.app.SyncService
 import polkusync.app.SyncSnapshot
 import polkusync.app.SyncState
+import polkusync.app.unassigned
 import polkusync.core.SportGroup
 import polkusync.core.tr
 
@@ -95,6 +96,8 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
     var showSync by rememberSaveable { mutableStateOf(false) }
     var tourIds by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var shownTour by rememberSaveable { mutableStateOf<List<String>?>(null) } // bleibt während der Ausblend-Animation
+    var showPhotos by rememberSaveable { mutableStateOf(false) }
+    val photos by app.photos.photos.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var importing by remember { mutableStateOf<String?>(null) }
     var report by remember { mutableStateOf<ImportReport?>(null) }
@@ -188,6 +191,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
                                 shownTour = ids
                                 tourIds = ids
                             },
+                            onPhotos = { showPhotos = true },
                         )
                     }
                 }
@@ -227,6 +231,14 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
         ) {
             shownTour?.let { ids -> TourScreen(ids = ids, onBack = { tourIds = null }) }
         }
+        AnimatedVisibility(
+            visible = showPhotos,
+            enter = slideInHorizontally { it / 4 } + fadeIn(),
+            exit = slideOutHorizontally { it / 4 } + fadeOut(),
+        ) {
+            BackHandler { showPhotos = false }
+            PhotosScreen(onBack = { showPhotos = false })
+        }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
     BackHandler(enabled = tourIds != null) { tourIds = null }
@@ -256,15 +268,16 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
 
     report?.let { done ->
         val single = done.results.singleOrNull()?.takeIf { it.id != null }
+        val waiting = (done.archive?.photos ?: 0) > 0 && unassigned(photos, summaries.orEmpty()).any { !it.aside }
         AlertDialog(
             onDismissRequest = { report = null },
             confirmButton = {
                 TextButton(onClick = {
                     report = null
-                    single?.id?.let { showSettings = false; open(it) }
-                }) { Text(if (single != null) tr("Anzeigen", "Show") else "OK") }
+                    if (waiting) showPhotos = true else single?.id?.let { showSettings = false; open(it) }
+                }) { Text(if (waiting) tr("Fotos zuordnen", "Assign photos") else if (single != null) tr("Anzeigen", "Show") else "OK") }
             },
-            dismissButton = if (single != null) ({ TextButton(onClick = { report = null }) { Text(tr("Schließen", "Close")) } }) else null,
+            dismissButton = if (single != null || waiting) ({ TextButton(onClick = { report = null }) { Text(tr("Schließen", "Close")) } }) else null,
             title = { Text("Import") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {

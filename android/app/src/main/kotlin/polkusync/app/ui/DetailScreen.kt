@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -70,9 +73,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import polkusync.app.App
 import polkusync.app.MapFeature
+import polkusync.app.PhotoOutcome
 import polkusync.core.CoordinateFormat
 import polkusync.core.Metric
 import polkusync.core.Session
@@ -160,12 +166,31 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
     var showLayers by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showPicture by rememberSaveable(session.id) { mutableStateOf(false) }
+    val stored by app.photos.photos.collectAsState()
+    val photos = remember(stored, session) { stored.filter { it.belongsTo(session.startMs) } }
+    var viewing by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
+    var background by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
     var editNames by remember { mutableStateOf(false) }
     val names = rememberNames(session.id)
     val title = names.title(session.sport.label)
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+
+    val addPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        app.scope.launch {
+            var failed = 0
+            for (uri in uris) {
+                val outcome = runCatching {
+                    val data = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+                    app.photos.add(data, uri.lastPathSegment ?: "", startMs = session.startMs)
+                }.getOrDefault(PhotoOutcome.UNREADABLE)
+                if (outcome == PhotoOutcome.UNREADABLE) failed++
+            }
+            if (failed > 0) notice = tr("$failed Fotos ließen sich nicht lesen.", "$failed photos could not be read.")
+        }
+    }
+    val pickPhotos = { addPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -185,11 +210,12 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, tr("Zurück", "Back")) } },
             actions = {
-                if (hasTrack) IconButton(onClick = { showPicture = true }) { Icon(AppIcons.Picture, tr("Als Bild teilen", "Share as picture")) }
+                if (hasTrack) IconButton(onClick = { background = null; showPicture = true }) { Icon(AppIcons.Picture, tr("Als Bild teilen", "Share as picture")) }
                 IconButton(onClick = { showExport = true }) { Icon(AppIcons.Share, tr("Exportieren und teilen", "Export and share")) }
                 IconButton(onClick = { menu = true }) { Icon(AppIcons.More, tr("Mehr", "More")) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(tr("Name und Orte bearbeiten", "Edit name and places")) }, onClick = { menu = false; editNames = true })
+                    DropdownMenuItem(text = { Text(tr("Fotos hinzufügen", "Add photos")) }, onClick = { menu = false; pickPhotos() })
                     if (session.source == Source.FIT) {
                         DropdownMenuItem(text = { Text(tr("Import löschen", "Delete import")) }, onClick = { menu = false; confirmDelete = true })
                     }
@@ -235,6 +261,15 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
                 ) {
                     KeyFigures(session)
+
+                    if (photos.isNotEmpty()) {
+                        Card(tr("Fotos", "Photos")) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (photo in photos) PhotoThumb(photo, 104.dp) { viewing = photo.id }
+                            }
+                            TextButton(onClick = pickPhotos) { Text(tr("Hinzufügen", "Add")) }
+                        }
+                    }
 
                     if (available.isNotEmpty()) {
                         Card(tr("Verlauf", "Charts")) {
@@ -325,7 +360,12 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
             }
         }
     }
-    if (showPicture) ShareScreen(listOf(session), names.custom ?: names.route ?: session.sport.label, onBack = { showPicture = false })
+    viewing?.let { id ->
+        PhotoViewer(photos, id, onShare = if (hasTrack) ({ photo -> background = app.photos.uri(photo).toString(); showPicture = true }) else null, onBack = { viewing = null })
+    }
+    if (showPicture) {
+        ShareScreen(listOf(session), names.custom ?: names.route ?: session.sport.label, background = background?.let { Uri.parse(it) }, onBack = { showPicture = false })
+    }
     if (showExport) {
         val label = when {
             !zoomed -> ""

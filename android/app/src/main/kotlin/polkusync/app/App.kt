@@ -23,6 +23,9 @@ class App : Application() {
     lateinit var health: HealthStore
         private set
 
+    lateinit var photos: PhotoStore
+        private set
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -34,7 +37,8 @@ class App : Application() {
         library = Library(this)
         tiles = TileStore(this)
         health = HealthStore(this)
-        importer = Importer(this, library, health)
+        photos = PhotoStore(this)
+        importer = Importer(this, library, health, photos)
         names = NameStore(this, settings, library)
         scope.launch { library.refresh() }
         scope.launch { health.current() }

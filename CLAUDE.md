@@ -66,8 +66,9 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   dem Bild: die zehn beliebtesten, frei an- und abwählbar, mit Vorauswahl.
   Fotos müssen auch als HEIC gehen, ausgegeben wird PNG oder JPEG. Die
   Entwürfe liegen lokal in `entwuerfe/teilen/` (echte Tracks und Ortsnamen,
-  über `.git/info/exclude` ausgenommen): nie veröffentlichen. Noch nicht
-  gebaut: Bilder, die dauerhaft zu einer Aktivität gehören.
+  über `.git/info/exclude` ausgenommen): nie veröffentlichen. Bilder, die
+  dauerhaft zu einer Aktivität gehören, sind seit dem Abend desselben Tages
+  gebaut (siehe Stand).
 - Andere Uhren (Nutzer, 2026-12-24): Ein Bekannter des Nutzers hat ebenfalls
   eine 9 Baro und soll die App bekommen. Ein neueres, kleineres
   Schwestermodell ist im Haushalt, aber noch nie probiert ("später"); die
@@ -274,19 +275,28 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   (files/health/*-import.*); gezeigt wird beides zusammen, die Uhr geht vor,
   und der Abruf richtet sich nur nach dem Bestand der Uhr. Am Ende ein
   Bericht: was im Archiv lag, was neu war, was doppelt war, was nicht mitkam.
-  Bilder und Routen des Archivs werden noch nicht übernommen (die Bilder
-  lassen sich aus dem Archiv nicht verlässlich einem Workout zuordnen); das
-  Archiv deshalb aufbewahren, eine neue Anfrage geht laut Nutzerberichten
-  erst nach 30 Tagen. Geprüft mit Tests und im Emulator am echten Archiv
+  Bilder und Routen: siehe nächster Punkt. Das Archiv trotzdem aufbewahren,
+  eine neue Anfrage geht laut Nutzerberichten erst nach 30 Tagen. Geprüft mit Tests und im Emulator am echten Archiv
   (erster Import, zweiter Import ohne Neues, ein Workout mit Track aus GPX);
   der Abgleich mit dem Bestand der Uhr stimmt in allen gemeinsamen Werten.
   Am Handy am 2026-12-24 gelaufen: Alle 144 abgelegten Dateien sind bytegleich
   mit denen des Emulators, der Bestand der Uhr blieb unberührt. Mit der
-  Anzeige der Suunto-App ist noch nichts verglichen. Bilder im Archiv: 128
-  JPEG ohne Aufnahmedaten und ohne Verweis auf ein Workout, nur der Dateiname
-  trägt eine (oft unsinnige) Zeit; gut die Hälfte passt damit auf den Tag eines
-  Workouts. Eine Zuordnung kann also nur ein Vorschlag sein. Einzelheiten und
-  Annahmen: Notizen, Abschnitt 14.
+  Anzeige der Suunto-App ist noch nichts verglichen. Einzelheiten
+  und Annahmen: Notizen, Abschnitt 14.
+- Fotos je Aktivität (2026-12-24, abends; Arbeitsstand nach 0.3, 121 Tests):
+  Der Import übernimmt jetzt auch die Fotos des Archivs, jedes nur einmal
+  (fast jedes liegt dort doppelt), und hebt die Routen unverändert auf
+  (files/routes, noch ohne Anzeige). Zuordnung nach der Zeit im Dateinamen
+  (core/Photos.kt): eindeutige Fälle sofort (Wunsch des Nutzers), Zweifelsfälle
+  als Vorschlag, der Rest von Hand unter "Fotos zuordnen" (ui/Photos.kt).
+  Ablage: app/PhotoStore.kt, Dateien unverändert in files/photos, Zuordnung
+  über den Start des Workouts in files/photos.json. In der Detailansicht:
+  Fotos ansehen, aus der Galerie hinzufügen, umhängen, löschen, als
+  Hintergrund des Teilen-Bilds nehmen. Geprüft mit Tests und im Emulator am
+  echten Archiv (zweiter Import über einen vorhandenen Bestand). **Am Handy
+  installiert, dort ist der Foto-Import noch nicht gelaufen.**
+  Der Nutzer gibt die App erst weiter (Release 0.4), wenn der Import samt
+  Fotos fertig ist: Der Bekannte soll ihn nur einmal machen müssen.
 - Teilen-Bild (2026-12-24, nachmittags; Arbeitsstand nach 0.3): Bild-Symbol in
   der Detailansicht, Knopf "Reise als Bild teilen" in der Tour-Ansicht. Sechs
   Entwürfe für ein Workout (Karte, Farbspur, Poster, Nacht, Story mit eigenem
@@ -304,7 +314,10 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Reise-Story, Ausschnitt mit den Fingern in der Vorschau; acht Formate von
   9:16 bis 16:9 (nicht für den Sticker); die Spur füllt den freien Platz und
   lässt sich verkleinern, bei Foto-Entwürfen auch verschieben; Schriftzug und
-  rechts davon das App-Symbol ganz unten rechts in der Ecke. Geprüft im
+  rechts davon das App-Symbol ganz unten rechts in der Ecke. Bei
+  Story, Reise-Story, Nacht (mit Foto) und Sticker lässt sich der Datenblock
+  tönen: Deckkraft und Farbe wählbar, auf heller Tönung wird die Schrift
+  dunkel (beim Sticker gilt die gewählte Schriftfarbe). Geprüft im
   Emulator in 9:16, 1:1, 16:9 und den Standardformaten. Der Emulator hat ein
   großes HEIC vereinzelt falsch dekodiert (Kante im Bild); auf dem Handy
   waren zwölf Durchläufe fehlerfrei. **Am Handy installiert, dort nicht
@@ -322,7 +335,7 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   als drei Tage ist, sonst über den Knopf "Jetzt erneuern"); der Import des
   Konto-Exports am Handy (Zahl der Workouts mit der Suunto-App vergleichen,
   Gesundheitsansicht über Jahre, Ortsnamen nach einem großen Import) und
-  daraus noch Bilder, Routen und die Zusatzfelder der FIT-Dateien
+  daraus noch der Foto-Import am Handy, eine Anzeige der Routen und die Zusatzfelder der FIT-Dateien
   (Beschreibung, Gefühl, Erholungszeit); das Teilen-Bild am Handy ansehen; die
   Tests für mehr als zwei Workouts; im Tempo-Diagramm der Cursor und der Zoom am
   Handy; eine absichtlich verstellte Uhr stellen; die

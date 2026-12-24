@@ -1,8 +1,6 @@
 package polkusync.app.ui
 
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
-import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,7 +8,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -48,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -60,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -67,6 +72,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +84,7 @@ import polkusync.app.App
 import polkusync.app.ExportFile
 import polkusync.app.MapStyle
 import polkusync.app.TileKey
+import polkusync.app.decodePhoto
 import polkusync.app.fileStem
 import polkusync.app.saveToGallery
 import polkusync.app.shareFile
@@ -98,26 +107,29 @@ private const val MIN_TRACK = 0.3f
 
 /** Ein Workout oder (bei mehreren) eine Reise als Bild: Entwurf, Zahlen und Titel wählen, teilen oder sichern. */
 @Composable
-fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean = false, onBack: () -> Unit) {
+fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean = false, background: Uri? = null, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val app = App.instance
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val designs = PictureDesign.entries.filter { it.trip == trip && (it != PictureDesign.SPEED || Metric.SPEED in sessions.first().channels) }
-    var designName by rememberSaveable { mutableStateOf(designs.first().name) }
+    var designName by rememberSaveable { mutableStateOf((designs.firstOrNull { background != null && it.takesPhoto && it.format == PictureFormat.R9_16 } ?: designs.first()).name) }
     val design = PictureDesign.valueOf(designName)
     var formatName by rememberSaveable { mutableStateOf<String?>(null) }
     val format = formatName?.let { PictureFormat.valueOf(it) } ?: design.format ?: PictureFormat.R4_5
     var title by rememberSaveable { mutableStateOf(suggestedTitle) }
     val figures by app.settings.shareFigures.collectAsState()
     val privacy by app.settings.sharePrivacy.collectAsState()
+    val tint by app.settings.shareTint.collectAsState()
     val mark by app.settings.shareMark.collectAsState()
     val look by app.settings.mapLook.collectAsState()
     var styleName by rememberSaveable { mutableStateOf(look.style.name) }
     val style = MapStyle.valueOf(styleName)
     var heroName by rememberSaveable { mutableStateOf(defaultHero(sessions.first()).name) }
     var lightInk by rememberSaveable { mutableStateOf(true) }
-    var photoUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoUri by rememberSaveable { mutableStateOf(background?.toString()) }
+    val stored by app.photos.photos.collectAsState()
+    val ownPhotos = remember(stored, sessions) { stored.filter { photo -> sessions.any { photo.belongsTo(it.startMs) } } }
     var place by remember(photoUri) { mutableStateOf(PhotoPlace()) }
     var trackPlace by remember(designName) { mutableStateOf(TrackPlace()) }
     var moveTrack by rememberSaveable { mutableStateOf(false) }
@@ -129,15 +141,7 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
         value = null
         photoUri?.let { uri ->
             value = withContext(Dispatchers.IO) {
-                runCatching {
-                    // Liest alles, was Android kennt, auch HEIC. Dreht nach den Angaben im Foto; Aufnahmeort und andere Angaben kommen nicht mit ins Bild.
-                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, Uri.parse(uri))) { decoder, info, _ ->
-                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB)) // Handyfotos sind oft Display P3
-                        val factor = PHOTO_EDGE.toFloat() / max(info.size.width, info.size.height)
-                        if (factor < 1) decoder.setTargetSize(max(1, (info.size.width * factor).toInt()), max(1, (info.size.height * factor).toInt()))
-                    }
-                }
+                runCatching { decodePhoto(context, Uri.parse(uri), PHOTO_EDGE) }
             }
         }
     }
@@ -165,9 +169,9 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
     var drawnDesign by remember { mutableStateOf<PictureDesign?>(null) }
     val list = stages
     fun content() = PictureContent(
-        design, format, list.orEmpty(), title.trim(), figures, hero, style, lightInk, mark, photo?.getOrNull(), place, trackPlace,
+        design, format, list.orEmpty(), title.trim(), figures, hero, style, lightInk, mark, photo?.getOrNull(), place, trackPlace, tint.first, tint.second / 100f,
     )
-    LaunchedEffect(list, design, format, title, figures, hero, style, lightInk, mark, photo, place, trackPlace, retry) {
+    LaunchedEffect(list, design, format, title, figures, hero, style, lightInk, mark, photo, place, trackPlace, tint, retry) {
         if (list.isNullOrEmpty()) {
             drawn = null
             return@LaunchedEffect
@@ -282,6 +286,11 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
 
                 if (design.takesPhoto) {
                     OptionLabel(tr("Hintergrundfoto", "Background photo"))
+                    if (ownPhotos.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (own in ownPhotos) PhotoThumb(own, 64.dp) { photoUri = app.photos.uri(own).toString() }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                             Icon(AppIcons.Picture, null, Modifier.size(18.dp))
@@ -308,6 +317,10 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                     OptionLabel(tr("Schrift", "Ink"))
                     Choice(listOf(true to tr("Hell", "Light"), false to tr("Dunkel", "Dark")), lightInk) { lightInk = it }
                     OptionNote(tr("Der Hintergrund ist durchsichtig (Karomuster); zum Auflegen auf ein eigenes Bild.", "The background is transparent (checkerboard); for placing on a picture of your own."))
+                }
+
+                if (design.takesTint && (design != PictureDesign.NIGHT || photoUri != null)) {
+                    TintChoice(tint.first, tint.second) { color, percent -> app.settings.setShareTint(color, percent) }
                 }
 
                 OutlinedTextField(
@@ -371,6 +384,48 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                 }
             }
         }
+    }
+}
+
+/** Fertige Farben für die Tönung; daneben gibt es eine eigene. */
+private val TINTS = listOf(0xFF000000, 0xFFFFFFFF, 0xFF1F2A33, 0xFF0F4C3A, 0xFF174A7C, 0xFF5B2A6E, 0xFF8C1D2F, 0xFFB4561B, 0xFFF9A800, 0xFFF5F0E6).map { it.toInt() }
+
+/** Tönung hinter dem Datenblock: Deckkraft und Farbe. */
+@Composable
+private fun TintChoice(color: Int, percent: Int, onChange: (Int, Int) -> Unit) {
+    var own by rememberSaveable { mutableStateOf(color !in TINTS) }
+    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(color, it) }
+    // Bei Schwarz und Grau verliert die Farbe ihren Ton; die Regler merken ihn sich selbst.
+    var hue by rememberSaveable { mutableFloatStateOf(hsv[0]) }
+    var bright by rememberSaveable { mutableFloatStateOf(hsv[2]) }
+    fun mix() = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.7f, bright))
+    val shown = if (percent == 0) 50 else percent
+    OptionLabel(tr("Datenblock tönen", "Tint behind the data") + " · " + if (percent == 0) tr("aus", "off") else "$percent %")
+    Slider(percent.toFloat(), { onChange(color, (it / 5).roundToInt() * 5) }, valueRange = 0f..100f)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        @Composable
+        fun swatch(fill: Modifier, on: Boolean, label: String, onClick: () -> Unit) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).then(fill)
+                    .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .semantics { contentDescription = label; selected = on }.clickable(onClick = onClick),
+            )
+        }
+        for ((i, option) in TINTS.withIndex()) {
+            swatch(Modifier.background(Color(option)), percent > 0 && !own && option == color, tr("Farbe ${i + 1}", "Colour ${i + 1}")) { own = false; onChange(option, shown) }
+        }
+        val rainbow = Brush.sweepGradient(List(7) { Color.hsv(it * 60f % 360, 0.7f, 0.9f) })
+        swatch(Modifier.background(rainbow), percent > 0 && own, tr("Eigene Farbe", "Custom colour")) {
+            own = true
+            if (bright < 0.2f) bright = 0.5f
+            onChange(mix(), shown)
+        }
+    }
+    if (own && percent > 0) {
+        OptionNote(tr("Farbton", "Hue"))
+        Slider(hue, { hue = it; onChange(mix(), percent) }, valueRange = 0f..359f)
+        OptionNote(tr("Helligkeit", "Brightness"))
+        Slider(bright, { bright = it; onChange(mix(), percent) }, valueRange = 0.1f..1f)
     }
 }
 
