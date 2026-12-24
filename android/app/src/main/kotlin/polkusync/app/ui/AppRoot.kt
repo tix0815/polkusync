@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,9 +34,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -46,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +69,11 @@ import polkusync.app.ImportReport
 import polkusync.app.SyncService
 import polkusync.app.SyncSnapshot
 import polkusync.app.SyncState
+import polkusync.core.SportGroup
 import polkusync.core.tr
+
+private const val TAB_WORKOUTS = "workouts"
+private const val TAB_HEALTH = "health"
 
 private val BLUETOOTH = listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
 
@@ -78,6 +89,8 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var shownId by rememberSaveable { mutableStateOf<String?>(null) } // bleibt während der Ausblend-Animation
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(TAB_WORKOUTS) }
+    val tabs = rememberSaveableStateHolder() // jede Seite behält Filter und Rollstand, während die andere zu sehen ist
     var showSync by rememberSaveable { mutableStateOf(false) }
     var tourIds by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var shownTour by rememberSaveable { mutableStateOf<List<String>?>(null) } // bleibt während der Ausblend-Animation
@@ -149,19 +162,46 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
     val pickFiles = { picker.launch(arrayOf("*/*")) }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        HomeScreen(
-            summaries = summaries,
-            sync = sync,
-            onOpen = ::open,
-            onSync = { requestSync() },
-            onShowSync = { showSync = true },
-            onSettings = { showSettings = true },
-            onImport = pickFiles,
-            onTour = { ids ->
-                shownTour = ids
-                tourIds = ids
-            },
-        )
+        Column(Modifier.fillMaxSize()) {
+            // Die Leiste unten hält selbst Abstand zur Systemleiste; die Seiten darüber dürfen ihn nicht noch einmal lassen.
+            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
+                tabs.SaveableStateProvider(tab) {
+                    if (tab == TAB_HEALTH) {
+                        HealthScreen(
+                            summaries = summaries,
+                            sync = sync,
+                            onSync = { requestSync() },
+                            onSettings = { showSettings = true },
+                            onOpen = ::open,
+                        )
+                    } else {
+                        HomeScreen(
+                            summaries = summaries,
+                            sync = sync,
+                            onOpen = ::open,
+                            onSync = { requestSync() },
+                            onShowSync = { showSync = true },
+                            onSettings = { showSettings = true },
+                            onImport = pickFiles,
+                            onTour = { ids ->
+                                shownTour = ids
+                                tourIds = ids
+                            },
+                        )
+                    }
+                }
+            }
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                NavigationBarItem(
+                    selected = tab == TAB_WORKOUTS, onClick = { tab = TAB_WORKOUTS },
+                    icon = { Icon(AppIcons.sport(SportGroup.HIKE), null) }, label = { Text("Workouts") },
+                )
+                NavigationBarItem(
+                    selected = tab == TAB_HEALTH, onClick = { tab = TAB_HEALTH },
+                    icon = { Icon(AppIcons.Heart, null) }, label = { Text(tr("Gesundheit", "Health")) },
+                )
+            }
+        }
         AnimatedVisibility(
             visible = showSettings,
             enter = slideInHorizontally { it / 4 } + fadeIn(),

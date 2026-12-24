@@ -11,7 +11,7 @@ from bleak import BleakClient
 
 from pathlib import Path
 
-from . import ble, fit, heatshrink, workout
+from . import ble, fit, heatshrink, snoop, workout
 from .whiteboard import Whiteboard, WhiteboardError
 
 
@@ -255,6 +255,13 @@ def add_export_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--format", nargs="+", choices=["gpx", "fit"], default=["gpx", "fit"], help="Standard: beide")
 
 
+async def cmd_snoop(args: argparse.Namespace) -> None:
+    try:
+        print(snoop.report(args.file, show_all=args.all, full=args.full, save=args.save))
+    except snoop.SnoopError as error:
+        raise SystemExit(f"{args.file[0]}: {error}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="suunto", description="Suunto 9 Baro per BLE auslesen, ohne Cloud")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -287,6 +294,13 @@ def main(argv: list[str] | None = None) -> None:
             p.add_argument("--all", action="store_true", help="alle Einträge der Uhr")
         if name == "sync":
             add_export_options(p)
+
+    p = sub.add_parser("snoop", help="Whiteboard-Verkehr aus einem Android-Mitschnitt (btsnoop_hci.log) lesen (ohne Uhr)")
+    p.add_argument("file", type=Path, nargs="+", help="btsnoop_hci.log aus einem Android-Fehlerbericht; mehrere Teile in zeitlicher Folge")
+    p.add_argument("--all", action="store_true", help="auch jeden einzelnen Rahmen auflisten")
+    p.add_argument("--full", action="store_true", help="Inhalte nicht kürzen")
+    p.add_argument("--save", type=Path, metavar="ORDNER", help="in Stücken geschriebene Dateien dort ablegen (überschreibt nichts)")
+    p.set_defaults(func=cmd_snoop)
 
     p = sub.add_parser("info", help="Kennzahlen der Workouts in captures/ (ohne Uhr)")
     p.add_argument("ids", nargs="*", type=int, help="Logbuch-IDs; Standard: alle in captures/")

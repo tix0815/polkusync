@@ -15,6 +15,25 @@ from it say so in their header: `src/suunto/whiteboard.py`, `sbem.py`,
 `android/core/src/main/kotlin/polkusync/core/` (`Frames.kt`, `Whiteboard.kt`,
 `Sbem.kt`, `Fit.kt`, `Activities.kt`).
 
+The health data of the app also rests on it: the resource paths, the request
+with a time cursor, and the layout of the ten-minute activity blocks and of
+the recovery records come from its documentation and decoders
+(`docs/watch-push-resources.md`, `src/ble/activitydecoder.*`,
+`src/ble/recoverydecoder.*`) and are ported in `Health.kt` and `HealthSync.kt`.
+One test in `HealthTest.kt` uses a watch reply quoted in its tests.
+
+Reading sleep rests on it as well: the sequence that makes the watch render a
+file, reads it and deletes it again (`SleepSync.kt`, after
+`fetchTimelineFile` in `src/ble/mdswhiteboardclient.cpp`), and the meaning of
+the chunk ids in that file (`Sleep.kt`, after `src/ble/sleepdecoder.*`). Both
+were then checked against the vendor app's traffic and the file of the test
+watch.
+
+The GPS assistance data (`Gnss.kt`) follows its description of the upload to
+a Suunto 9 Baro in `docs/watch-push-resources.md`: the resource paths, the
+chunked byte-array parameter and the address the file is downloaded from. The
+same sequence was then observed with the vendor app on the test watch.
+
 ```
 MIT License
 
@@ -62,3 +81,9 @@ cycling map is CyclOSM, served by OpenStreetMap France. The optional route
 overlays (hiking, cycling, mountain biking) are from Waymarked Trails
 (CC BY-SA 3.0 DE, https://waymarkedtrails.org). None of this is part of this
 repository; the app shows the attribution on the map.
+
+The GPS assistance data for the watch is a file the app downloads from a
+server run by Suunto (devices.suunto-operations.com), the same file the
+vendor app fetches, and passes on to the watch unchanged. It is not part of
+this repository, and no terms of use for that server are known to this
+project.

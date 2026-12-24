@@ -11,8 +11,14 @@ internal fun u64(b: ByteArray, at: Int): Long = u32(b, at) or (u32(b, at + 4) sh
 
 internal fun le16(value: Int): ByteArray = byteArrayOf(value.toByte(), (value shr 8).toByte())
 
+internal fun i16(b: ByteArray, at: Int): Int = u16(b, at).toShort().toInt()
+
+internal fun le24(value: Int): ByteArray = byteArrayOf(value.toByte(), (value shr 8).toByte(), (value shr 16).toByte())
+
 internal fun le32(value: Long): ByteArray =
     byteArrayOf(value.toByte(), (value shr 8).toByte(), (value shr 16).toByte(), (value shr 24).toByte())
+
+internal fun le64(value: Long): ByteArray = ByteArray(8) { (value shr (8 * it)).toByte() }
 
 fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
 

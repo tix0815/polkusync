@@ -14,7 +14,7 @@ object FrameType {
     const val GET = 0x0A
     const val RELEASE = 0x0B
     const val FETCH = 0x0D
-    const val PUT = 0x0E // wird nie gesendet
+    const val PUT = 0x0E // Schreibzugriff: nur Uhrzeit, GPS-Hilfsdaten und das Löschen der Schlafdatei (Whiteboard.put)
     const val STREAM_START = 0x10
     const val STREAM_STOP = 0x11
     const val HANDSHAKE = 0x12

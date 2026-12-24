@@ -91,7 +91,7 @@ fun plotData(session: Session, metric: Metric, axis: Axis): PlotData {
 }
 
 /** Glatte Schrittweite (1, 2, 5 mal Zehnerpotenz), sodass höchstens [maxTicks] Marken in den Bereich fallen. */
-private fun niceStep(span: Double, maxTicks: Int): Double {
+internal fun niceStep(span: Double, maxTicks: Int): Double {
     if (span <= 0) return 1.0
     val raw = span / maxTicks
     val power = 10.0.pow(floor(log10(raw)))

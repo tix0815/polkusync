@@ -432,7 +432,8 @@ sonst die GPS-Höhe; vorher standen dort GPS- und Barometerhöhe gemischt.
 1. Fragt die Uhr bei jeder neuen Verbindung nach dem Code oder nur beim ersten
    Mal? (Bei den Läufen nach dem Koppeln kam keine Rückfrage.)
 2. Lässt sich eine größere MTU aushandeln? 20 Byte je Paket funktionieren,
-   sind aber langsam.
+   sind aber langsam. Beobachtet (Abschnitt 13): Auch der Suunto-App
+   antwortet die Uhr auf das Angebot 517 mit 23; mehr gibt sie nicht her.
 3. Entries-Paging (mehr als 18 Einträge) ist an dieser Uhr ungetestet.
 4. Ob die Uhr nach dem Koppeln mit dem Mac wieder problemlos mit der
    Suunto-App koppelt, ist ungetestet.
@@ -449,6 +450,15 @@ sonst die GPS-Höhe; vorher standen dort GPS- und Barometerhöhe gemischt.
    HCI-Snoop-Mitschnitt der Suunto-App vom Android-Handy, während sie ein
    neues Workout abholt. Gesendet wird so ein Write von uns erst, wenn der Nutzer
    es ausdrücklich will.
+8. Gesundheitsdaten (Abschnitt 11): Tagesaktivität und Ressourcen sind
+   gelesen. Der Weg zum Schlaf ist seit dem Mitschnitt bekannt (13.6); die
+   Datei ist noch nicht dekodiert, und der Abruf braucht einen Schreibzugriff,
+   für den es noch keine Zusage des Nutzers gibt.
+9. Uhrzeit stellen: Pfad und Inhalt sind seit dem Mitschnitt bekannt (13.4).
+   Offen ist, was die Suunto-App in der Sommerzeit und in einer Zone ohne
+   Sommerzeit schreibt.
+10. GPS-Hilfsdaten: Ablauf und Quelle sind bekannt (13.5). Offen ist, ab
+    welchem Alter die Suunto-App neu lädt.
 
 ## 10. Android (Phase 2)
 
@@ -721,3 +731,557 @@ Hand. Nutzungsregeln des öffentlichen Servers: CLAUDE.md, Abschnitt Regeln.
   (Rückmeldung am selben Abend, ohne Einzelheiten). Welche Grundkarten und
   Überlagerungen dabei an waren, ist nicht festgehalten; selbst gesehen sind
   sie nur im Emulator.
+
+## 11. Gesundheitsdaten (2026-12-24)
+
+Der Nutzer will die Gesundheitsfunktionen in der App (Schlaf, Tagesaktivität,
+Puls, Erholung). Alles Folgende zum Protokoll stammt aus der Referenz
+(`docs/watch-push-resources.md`, `src/ble/activitydecoder.*`,
+`recoverydecoder.*`, `sleepdecoder.*`, Commit 7c9507b) und ist dort an einer
+Suunto Race belegt. Der erste Abruf an der Testuhr lief am 2026-12-24; was er
+gezeigt hat, steht am Ende dieses Abschnitts. Die Ansicht selbst ist nur mit
+Tests und im Emulator mit erfundenen Daten geprüft.
+
+### Tagesaktivität: `/Activity/TrendData` **[Ref-belegt]**
+
+- GET auf den Pfad, dann Fetch mit einem Parameter: `<handle:6> 01 08 00
+  <cursor:int64 LE>`, der Cursor in **Millisekunden** seit 1970 (UTC).
+- Antwort: Kopf (Handle, Status, Zahl der Sätze als u16 bei Offset 14), dann
+  Sätze zu je 40 Byte, etwa zehn je Antwort. Status 202 = es folgt mehr,
+  200 = letzte Antwort. Nächster Cursor = Zeitstempel des letzten Satzes,
+  so wie er auf der Uhr steht (die Uhr liefert danach nur Jüngeres).
+- Ein Cursor, der kein Zeitstempel der Uhr ist, liefert auch Sätze von davor:
+  In den zwei Proben der Referenz begann die Antwort jeweils zur vollen Stunde
+  vor dem Cursor. Doppelt Gelesenes schadet nicht.
+- Satz: Byte 0–3 float32 Energie in **Joule** (durch 4184 = kcal), 4–5 uint16
+  Schritte, 8–15 uint64 Zeit in ms (um einige hundert ms neben dem
+  10-Minuten-Raster), 16 = `0x01`, 17 = Puls in bpm (0 = keiner), 18–39
+  unbekannt.
+- Von einer 9 Baro kennt die Referenz genau eine Antwort mit einem einzigen
+  Satz, dessen Zeit nicht im Raster liegt. Mehr ist über diese Uhr nicht
+  belegt.
+- Eine Antwort von 10 Byte trägt nur den Status ("nichts Neues");
+  `f5 01 00 80 00 00` ist eine Ablehnung.
+
+Was die App daraus macht (`core/Health.kt`, `HealthSync.kt`):
+
+- Erster Abruf: Cursor = jetzt minus 30 Tage (Uhrzeit des Handys). Danach:
+  Zeit des jüngsten gespeicherten Satzes minus 20 Minuten, damit der letzte,
+  beim vorigen Abruf vielleicht noch unfertige Block neu gelesen wird. Je
+  10-Minuten-Block bleibt ein Satz, der zuletzt gelesene gewinnt.
+- Der Decoder sucht den ersten Satz über den 10-Minuten-Abstand zweier Sätze
+  und liest, bis ein Zeitstempel nicht mehr plausibel ist. Bricht er vor dem
+  Ende einer Antwort ab, fragt der Abruf von dort weiter.
+- Gespeichert werden die 40 Byte je Satz unverändert (`files/health/
+  activity.rec`), damit sich die unbekannten Bytes später noch auswerten
+  lassen.
+- **[ANNAHME]** Die Energie ist die aktive Energie ohne Grundumsatz. Die
+  Referenz hat sie an der Race mit der Aktiv-Anzeige der Uhr abgeglichen; für
+  die 9 Baro ist das ungeprüft.
+- **[ANNAHME]** Der Zeitstempel ist der Beginn des Blocks. Die App ordnet
+  jeden Satz dem 10-Minuten-Raster zu, auf das er gerundet fällt; ob die Uhr
+  Anfang oder Ende stempelt, ist nicht belegt. Betroffen sind nur die Ränder
+  (ein Block um Mitternacht).
+- **[ANNAHME]** 30 Tage beim ersten Abruf. Wie weit die Uhr zurückreicht und
+  was sie bei einem Cursor vor ihrem ältesten Satz antwortet, ist unbekannt;
+  erwartet wird, dass sie beim ältesten beginnt.
+- Der Ruhepuls ist eine Rechnung der App (niedrigstes Mittel dreier
+  aufeinanderfolgender Blöcke eines Tages), kein Wert der Uhr. Der "übliche
+  Bereich" ist Mittel ± Standardabweichung der 28 Tage davor, ab 7 Tagen mit
+  Wert.
+- Die Zeit jedes Satzes kommt von der Uhr. Geht deren Uhr falsch (Abschnitt
+  12), liegen die Sätze dieser Zeit an der falschen Stelle. Wird die Uhr
+  später zurückgestellt, können neue Sätze vor dem Cursor liegen und beim
+  Abruf fehlen, bis die Uhrzeit den Cursor überholt hat. Nicht behandelt.
+
+### Erholung/Ressourcen: `/Activity/Moments/Sync/Data` **[Ref-belegt]**
+
+- Wie oben, aber der Cursor zählt **Sekunden**. Sätze zu 8 Byte, alle
+  30 Minuten: u32 Zeit in s, u8 Ressourcen in %, u8 Zustand (Bedeutung der
+  Werte unbekannt), 2 Byte unbekannt; rund 11 Byte vor dem ersten Satz.
+- Die 9 Baro der Referenz lieferte hier keine Werte. Die App fragt trotzdem
+  und zeigt die Ressourcen nur, wenn etwas kommt.
+- **[ANNAHME]** Weiterblättern wie bei der Tagesaktivität (Status 100 oder
+  202, Cursor = letzter Zeitstempel). Die Referenz beschreibt nur eine
+  einzelne Antwort.
+
+### Schlaf: an dieser Uhr ohne bekannten Weg
+
+- An der Race **[Ref-belegt]**: `GET /Daily/Sleep/Timeline/Data`, ein Fetch
+  mit einem Dateinamen lässt die Uhr eine Datei schreiben (`SBEM0102`), die
+  über `/Dev/FileSystem/Stream` gelesen und danach mit einem PUT auf
+  `/Dev/FileSystem/FileDelete` gelöscht wird. Lesen heißt dort also: die Uhr
+  eine Datei anlegen lassen und einen Schreibzugriff senden.
+- Die 9 Baro der Referenz antwortete auf diesen Pfad mit **404**. Wie die
+  Suunto-App den Schlaf von einer 9 Baro holt, steht nirgends.
+- Die App fragt den Pfad beim ersten Gesundheitsabruf einmal ab: nur das GET,
+  das den Pfad auflöst, kein Fetch (der die Datei anlegen ließe). Der Status
+  steht danach im Abruf-Protokoll.
+- Geklärt mit dem Mitschnitt der Suunto-App: Die Testuhr geht denselben Weg
+  wie die Race. Ablauf in 13.6. (Die Referenz schreibt den Dateinamen an zwei
+  Stellen `mdsSlp.sbem`, sonst `mdsSlp.sbm`; im Mitschnitt hier heißt die
+  Datei durchgehend `mdsSlp.sbm`.)
+
+### Erster Abruf an der Testuhr (2026-12-24, 11:24) – beobachtet
+
+Debug-Fassung auf dem Pixel 10 Pro, Uhr schon gekoppelt, keine neuen Workouts.
+Mitschnitt und Rohsätze liegen lokal in captures/ (`android-sync-…`,
+`health-activity-…`, `health-recovery-…`).
+
+- **Tagesaktivität läuft wie in der Referenz beschrieben.** GET liefert ein
+  Handle, der Fetch mit int64-Cursor in Millisekunden wird angenommen. 116
+  Abrufe in 16 s: 115 Antworten zu 426 Byte mit je 10 Sätzen und Status 202,
+  die letzte mit einem Satz und Status 200. Jeder Folge-Cursor war der
+  Zeitstempel des letzten Satzes; die nächste Antwort begann 10 Minuten
+  danach. Der erste Satz lag 26 Minuten nach dem ersten Cursor (30 Tage
+  zurück): Die Uhr hält also auch Älteres, wie viel, ist offen.
+- Zeitstempel liegen 0 bis 1,6 s hinter dem 10-Minuten-Raster. Der jüngste
+  Satz war beim Abruf 14 Minuten alt. **[ANNAHME]** Das passt zu "Zeitstempel =
+  Blockbeginn, geliefert werden nur fertige Blöcke"; belegt ist es nicht.
+- Byte 16 ist an dieser Uhr nicht fest `0x01`, sondern 0 oder 1: 1 fast nur
+  in Blöcken mit Schritten, 0 in Ruhe und im Schlaf. **[ANNAHME]** Ein
+  Merker für Bewegung. Die App wertet ihn nicht aus.
+- Energie steht nur in Blöcken mit Schritten und beträgt dort im Median rund
+  170 J je Schritt; Blöcke mit wenigen Schritten haben 0. Sie ist also aus
+  den Schritten gerechnet, nicht aus dem Puls. Byte 6–7 immer 0. Byte 18–39
+  wiederholen sich in zehn festen Mustern über alle Antworten (je Platz in
+  der Antwort eines): kein Inhalt, vermutlich Speicherreste.
+- Liegt die Uhr nicht am Arm, liefert sie trotzdem Pulswerte (über einen
+  ganzen Tag fast konstant). Die App kann das nicht erkennen.
+- **Ressourcen kommen an dieser 9 Baro**, anders als an der der Referenz.
+  Drei Abrufe; Status 100 = es folgt mehr, 200 = fertig (die Annahme oben
+  stimmt also). Aufbau einer Antwort: Handle und Status, 10 Byte, dann bei
+  Offset 18 ein Unterkopf von 12 Byte (u32 Zeit = Ende der Seite, u16 Zahl
+  der Sätze, 6 Byte unbekannt), ab Offset 30 die Sätze zu 8 Byte, bis zu 48
+  je Antwort (ein Tag). Der Cursor ist hier einschließend: Der Satz zum
+  Cursor kommt noch einmal. Zeiten genau im 30-Minuten-Raster. Die Reihe
+  reichte knapp vier Tage zurück.
+- Zustand in den Ressourcen: Werte 1 bis 4. In Zustand 1 steigen die
+  Ressourcen (im Mittel +3 Punkte je halbe Stunde, nie fallend) bei wenig
+  Schritten und niedrigem Puls; in 2 und 4 fallen sie; in 3 bleiben sie
+  gleich. **[ANNAHME]** 1 = erholend, 3 = inaktiv, 2 und 4 = aktiv und
+  gestresst in unbekannter Zuordnung. Die App zeigt den Zustand nicht.
+- **Zeitsprung:** Die Blöcke bildeten zwei Strecken mit genau 22 Tagen
+  Abstand, die zweite begann im selben 10-Minuten-Platz, in dem die erste
+  endete, etwa einen Tag vor dem Abruf. Die Ressourcen dagegen liefen bis zu
+  diesem Zeitpunkt durch, mit Zeiten nach der neuen Uhrzeit. **[ANNAHME]**
+  Bis dahin stand das Datum der Uhr 22 Tage zurück und wurde dann berichtigt;
+  die Blöcke behalten ihren alten Stempel, die Ressourcen werden zur
+  aktuellen Uhrzeit geliefert. Dafür spricht auch, dass Schritte und
+  Ressourcen am besten zusammenpassen, wenn man die ältere Strecke um 22 Tage
+  verschiebt (r = −0,40; bei 23 Tagen −0,23, bei 24 Tagen −0,03). Die App
+  zeigt die ältere Strecke unverschoben, also drei Wochen zu früh.
+- **Schlaf:** `GET /Daily/Sleep/Timeline/Data` antwortet an dieser Uhr mit
+  **Status 200** und einem Handle (die 9 Baro der Referenz: 404). Der Weg der
+  neueren Uhren ist hier also wahrscheinlich vorhanden. Gelesen wurde nichts;
+  das Handle ist wieder freigegeben.
+
+### Nicht messbar
+
+Kortisol misst keine Sportuhr. Am nächsten kommen Stresszustand und
+Ressourcen, die die Uhr aus der Pulsvariabilität schätzt (siehe oben).
+SpO2 hat die 9 Baro nicht.
+
+## 12. Uhrzeit der Uhr (2026-12-24)
+
+**Beobachtet (Fehlerbericht des Nutzers zu 0.3):** Nach leerem Akku steht die
+Uhr auf der Zeit von vor dem Ausfall. Die Suunto-App hat sie beim nächsten Sync
+von selbst richtig gestellt; mit PolkuSync bleibt sie falsch.
+
+- PolkuSync sendet nichts, was die Zeit ändert: den festen Handshake (ohne
+  Zeit), GET, Fetch, Stream-Start/-Stop und Freigaben. **[selbst geprüft]** am
+  Quelltext und an den Mitschnitten.
+- Die Uhr fragt die Zeit auch nicht ab: In allen zwölf eigenen Mitschnitten
+  (Mac und Handy) stellt sie genau eine eigene Anfrage,
+  `/Media/Notification/Action`. Die Zeit muss ihr also geschrieben werden.
+- Laut Handbuch der Suunto 9 bekommt die Uhr nach dem Koppeln Uhrzeit, Datum,
+  Zeitzone und Sommerzeit vom Handy; außerdem gleiche sie Abweichungen über
+  die GPS-Zeit aus (dort "Auto time update", Einstellungen > Allgemein >
+  Zeit/Datum). Ob ein GPS-Fix eine große Abweichung nach leerem Akku behebt,
+  ist ungetestet.
+- Referenz: PUT (`0x0e`) hat denselben Aufbau wie ein Fetch mit Parametern.
+  Unter den Schreibzugriffen der Suunto-App nennt sie "the timezone", und in
+  der Liste der Pfade aus echtem Verkehr an einer Race steht
+  `/Settings/General/TimeZoneInfo`. Inhalt und Typ des Werts stehen nirgends,
+  und einen Pfad für die Uhrzeit selbst gibt es weder in der Doku noch in der
+  Pfadliste (durchsucht am 2026-12-24). **[Ref-belegt]** ist also nur, dass
+  geschrieben wird, nicht was.
+- **[ANNAHME, ungeprüft]** Die Movesense-Sensoren desselben Herstellers haben
+  im selben Whiteboard-Rahmenwerk eine Ressource `/Time` (int64, Mikrosekunden
+  UTC). Ob die Uhr sie hat und ob die Suunto-App sie benutzt, ist offen. Kein
+  Grund, dorthin zu schreiben.
+
+**Folge:** Der Schreibzugriff wird nicht geraten. Nötig ist ein
+HCI-Snoop-Mitschnitt der Suunto-App an dieser Uhr, am besten solange die Uhr
+noch falsch geht: Entwickleroptionen > "Bluetooth-HCI-Snoop-Protokoll"
+einschalten, Bluetooth aus und wieder an, in der Suunto-App einmal vollständig
+synchronisieren, dann `adb bugreport`; die Datei `btsnoop_hci.log` liegt im
+Archiv unter `FS/data/misc/bluetooth/logs/`. Sie enthält den gesamten
+Bluetooth-Verkehr des Handys aus dieser Zeit samt Schlüsseln: bleibt lokal wie
+captures/. Derselbe Mitschnitt zeigt auch, wie die App den Schlaf holt
+(Abschnitt 11) und, falls ein neues Workout dabei ist, die Markierung aus
+Abschnitt 5.5.
+
+Bis dahin: die Uhr von Hand stellen (Einstellungen > Allgemein > Zeit/Datum).
+
+**Nachtrag (2026-12-24, mittags):** Der Mitschnitt ist gemacht. Die Suunto-App
+schreibt Uhrzeit und Zeitzone in einem Zug auf `/Settings/General/TimeZoneInfo`;
+einen eigenen Pfad für die Uhrzeit gibt es nicht, `/Time` kommt im ganzen
+Mitschnitt nicht vor. Aufbau und Ablauf: 13.4.
+
+## 13. Mitschnitt der Suunto-App an der Testuhr (2026-12-24)
+
+Alles in diesem Abschnitt ist **beobachtet**, soweit nicht anders markiert:
+ein HCI-Snoop-Mitschnitt des Testhandys, während die Suunto-App (6.16.7) die
+Uhr neu koppelt und vollständig synchronisiert. PolkuSync hat dabei nichts
+gesendet.
+
+### 13.1 Aufnahme und Werkzeug
+
+- Am Handy: Entwickleroptionen > "Bluetooth-HCI-Snoop-Protokoll aktivieren" auf
+  "Aktiviert", danach Bluetooth aus und wieder an; erst der Neustart schaltet
+  die Aufzeichnung ein. Über adb ist der Schalter nicht lesbar (Zugriff
+  verweigert). Erkennbar ist der Zustand an den Meldungen des Bluetooth-Dienstes
+  in logcat: ohne Aufzeichnung "Dumping btsnooz log data", mit ihr "btsnoop log
+  is enabled".
+- Dann die Kopplung an der Uhr gelöscht, in der Suunto-App neu gekoppelt, den
+  Sync durchlaufen lassen und `adb bugreport` geholt. Im Archiv liegen unter
+  `FS/data/misc/bluetooth/logs/` zwei Dateien: Android beginnt nach 65535
+  Sätzen eine neue; `btsnoop_hci.log.last` ist der ältere Teil,
+  `btsnoop_hci.log` die Fortsetzung. Beide zusammen sind lückenlos.
+- Die Dateien liegen lokal in captures/ (`btsnoop-suuntoapp-20261224-teil1.log`
+  und `-teil2.log`) und werden nicht veröffentlicht: Sie enthalten den gesamten
+  Bluetooth-Verkehr samt Kopplungsschlüsseln, Benachrichtigungstexten und Routen.
+- Auswertung: `uv run suunto snoop <teil1> <teil2>` (src/suunto/snoop.py) holt
+  die ATT-Pakete heraus, setzt die Whiteboard-Rahmen zusammen (CRC geprüft),
+  ordnet jedem Handle seinen Pfad zu und listet Pfade und Schreibzugriffe.
+  `--all` zeigt jeden Rahmen, `--full` ungekürzt, `--save ORDNER` legt in
+  Stücken geschriebene Dateien ab.
+- Umfang: 6836 Rahmen in knapp neun Minuten, keiner verworfen; zwei
+  Verbindungen (der Sync von gut sechseinhalb Minuten und knapp zwei Minuten
+  danach eine kurze zweite Sitzung). Die Uhr hat hier die Write-Characteristic
+  an Handle 0x000e und Notify an 0x0010. MTU: Das Handy bietet 517, die Uhr
+  antwortet 23.
+
+### 13.2 Was die Suunto-App in einem Sync tut
+
+In dieser Reihenfolge (Lesen, wenn nichts anderes dasteht):
+
+1. Handshake, `/System/Mode` (404), `/Device/System/Mode`, `/Meta/Hash`,
+   `/Info`, `/Dev/Capabilities`.
+2. Einstellungen: `/Settings/User/...` (Geschlecht, Geburtsjahr, Größe,
+   Gewicht, Puls, Zonen, Ziele für Schritte, Energie, Schlaf),
+   `/Settings/Unit/...`, `/Settings/Ui/BedtimeStart` und `.../BedtimeEnd`.
+3. Abonnements (Stream-Start): `/Device/Power/Batterylevel`,
+   `/Logbook/UnsynchronisedLogs`, `/Sync/BusyState`, später
+   `/Device/Power/VBUSDetected`.
+4. **Schreibt** Uhrzeit und Zeitzone (13.4), die Antwortvorlagen für
+   Nachrichten, den Wochenbeginn, die Routen der App
+   (`/Settings/Navigation/Route/Data` in Stücken, dann
+   `/Settings/Navigation/Route`) und laufend Benachrichtigungen
+   (`/Device/Connectivity/Ble/Ancs/Notification/Add` und `.../Del`).
+5. Logbuch: `/Logbook/Entries`, dann je Workout Data (Stream) und Summary,
+   die Descriptors einmal. Das ist der Weg, den auch wir gehen. Auf
+   `/Logbook/...` schreibt die App in diesem Mitschnitt **nichts**; ein Pfad
+   `.../Flags` (Abschnitt 5.5) kommt nicht vor. Beide Workouts kannte die
+   Suunto-App allerdings von früher, ein Schluss auf neue Workouts ist das
+   nicht.
+6. GPS-Hilfsdaten (13.5), `/Analytics/Data` (die Uhr schreibt `sysevt.sbm`,
+   74 kB, die App liest und löscht die Datei wie beim Schlaf).
+7. Gesundheit: `/Activity/TrendData`, `/Activity/Moments/Sync/Data`,
+   `/Daily/Sleep/Timeline/Data` (13.6), dazwischen
+   `/Settings/General/AutomaticTimeZoneSync` und
+   `/Settings/User/Time/LocalTime/Offset`.
+8. **Schreibt** SuuntoPlus-Erweiterungen: `/Plugin/Uninstall`, dann je
+   Erweiterung `/Dev/FileSystem/DirectoryCreate`, die Datei über
+   `/Dev/FileSystem/Stream` und `/Plugin/Install`.
+
+Die Uhr fragt ihrerseits `/Media/Notification/Action`,
+`/Media/Player/Control`, `/Media/Player/State` und `/Media/Track/Info`; die
+Suunto-App beantwortet alle vier mit 200.
+
+Zu den Gesundheitsdaten: Die Suunto-App fragt `/Activity/TrendData` und
+`/Activity/Moments/Sync/Data` genauso ab wie wir (GET, dann Fetch mit einem
+int64-Zeiger), nur beginnt sie mit dem Zeiger 0 und gibt die Handles nicht
+frei. Mit Zeiger 0 kamen 1157 Blöcke der Tagesaktivität; unser Abruf eine
+gute halbe Stunde vorher bekam mit dem Zeiger "30 Tage zurück" 1150. Die Uhr
+hält also nicht mehr als das, was wir schon holen. In der zweiten Sitzung
+fragt die App mit dem Zeitstempel des letzten Blocks weiter.
+
+### 13.3 Anfragen und Werte
+
+- **Verb.** Auch Pfade, auf die ein PUT folgt (`TimeZoneInfo`,
+  `.../Upload/0`, `.../Load`), meldet die App mit dem Lese-Verb 1 an. Verb 3
+  (mit eigener Zählung der Request-IDs ab 1) benutzt sie nur für
+  `/Dev/FileSystem/...`.
+- **PUT** (`0x0e`): Body wie ein Fetch, `Handle(6) + Anzahl(1) + je Parameter
+  Typcode(2) + Wert`; ohne Parameter ist der Body `Handle + 00`. Die Antwort
+  (`0x07`) trägt Handle, Status und `00 00`.
+- **Bytefeld** (Typcode `0x000D`), für Dateien in Stücken: `Kennung(1) = 2`,
+  Gesamtlänge (3 Byte LE), Stand nach diesem Stück (3 Byte LE), Länge des
+  Stücks (2 Byte LE), Daten. In allen 631 Schreibzugriffen und allen
+  Datei-Antworten des Mitschnitts stimmen die drei Zählungen.
+- **Die Uhr beschreibt ihre Typen selbst.** Vor einem Zugriff fragt die App
+  über feste Handles (`f0 00 03 ...` bis `f0 00 0c ...`, Fetch mit Typcode
+  `0x0005`) den Typ der Ressource ab und bekommt Feld für Feld Namen und
+  Grundtyp. Daher stammen die Feldnamen in 13.4.
+- **Struktur als Wert.** Im PUT der App: `Typcode(2) + Länge(1) + 14 +
+  34 00 00 + Struktur`, Länge = Struktur + 3. In Antworten der Uhr:
+  `Typcode(2) + Länge(1) + 24 + 2 Byte + Struktur`, Länge = Struktur + 2. Die
+  Struktur beginnt mit den festen Feldern; Felder variabler Länge (Texte,
+  Listen) stehen dahinter und werden über 32-Bit-Offsets ab Strukturbeginn
+  erreicht, eine Liste über Anzahl und Offset. Füllbytes sind nicht
+  bereinigt: In anderen Rahmen der App stehen dort Reste früherer Rahmen.
+  **[ANNAHME]** Die Bedeutung von `14`/`24` und der Bytes danach ist nicht
+  geklärt; wir senden sie so, wie die App sie sendet.
+
+### 13.4 Uhrzeit und Zeitzone: `/Settings/General/TimeZoneInfo`
+
+Ablauf der App, in jeder der beiden Sitzungen etwa 15 s nach dem Handshake:
+GET (Verb 1), Typ-Abfrage, **PUT** mit einem Parameter vom Typcode `0x3510`,
+Antwort 200. Kein Release. Die beiden PUTs sind bis auf die Zeit bytegleich.
+
+Die Struktur, mit den Feldnamen der Uhr:
+
+| Offset | Feld | Typ | im Mitschnitt |
+|---|---|---|---|
+| 0 | `utcTime` | uint32 | Unix-Sekunden, UTC; 2 s vor dem Zeitstempel des Pakets |
+| 4 | `utcOffset` | int16 | Versatz der Normalzeit in Minuten |
+| 6 | `dstOffset` | int16 | 60 Minuten mehr als `utcOffset` |
+| 8 | `dstActive` | bool, 3 Füllbytes (0) | 0 (Mitschnitt im Winter) |
+| 12 | Anzahl `dstChangeTimes` | uint16, 2 Füllbytes (0) | 3 |
+| 16 | Offset der Liste | uint32 | 32 |
+| 20 | Offset `tzName` | uint32 | hinter der Liste |
+| 24 | Offset `tzShort` | uint32 | hinter `tzName` |
+| 28 | Offset `locationName` | uint32 | hinter `tzShort` |
+| 32 | `dstChangeTimes` | uint32 je Eintrag | die letzte Umstellung vor dem Mitschnitt und die beiden nächsten, UTC |
+| danach | `tzName` | Text mit NUL | Name der Zone des Handys in der Form `Europe/Helsinki` |
+| danach | `tzShort` | Text mit NUL | leer |
+| danach | `locationName` | Text mit NUL | leer |
+
+- Später im Sync liest die App denselben Pfad zurück (Fetch auf dem alten
+  Handle): Die Uhr antwortet mit derselben Struktur, `utcTime` läuft und
+  stimmt auf die Sekunde mit dem Handy überein. In den Füllbytes hinter
+  `dstActive` stehen bei der Uhr drei feste Bytes ungleich null.
+- `/Settings/General/AutomaticTimeZoneSync` liefert einen Wahrheitswert
+  (hier wahr), `/Settings/User/Time/LocalTime/Offset` ein int16 mit dem
+  Versatz der Ortszeit in Minuten (hier gleich `utcOffset`).
+- **[ANNAHME]** `utcOffset` ist der Versatz der Normalzeit und `dstOffset`
+  der in der Sommerzeit, `dstActive` schaltet zwischen beiden. Dazu passen
+  die Namen und die Werte im Winter; was die App in der Sommerzeit oder in
+  einer Zone ohne Sommerzeit schreibt, ist nicht mitgeschnitten.
+- Wie falsch die Uhr vor dem Stellen ging, zeigt der Mitschnitt nicht: Die
+  App liest die Zeit vorher nicht.
+
+### 13.5 GPS-Hilfsdaten: `/Device/GNSS/ExtendedEphemerisData/...`
+
+Der Schritt heißt in der Suunto-App "Optimizing GPS performance". Der Ablauf
+deckt sich mit dem, was die Referenz an ihrer 9 Baro gesehen hat:
+
+```
+GET .../Date, Fetch       -> Text "N/A" (veraltet oder leer)
+GET /Device/GNSS/NavigationSystem, Fetch
+GET .../Format, Fetch     -> Aufzählung, Wert 2
+GET .../Upload/0          -> 200
+PUT ohne Parameter        -> 100
+PUT x 145, je ein Stück   -> 100, das letzte 200
+GET .../Load              -> 200
+PUT ohne Parameter        -> 202
+```
+
+- Die Stücke sind Bytefelder wie in 13.3, 453 Byte je Stück, das letzte 304;
+  zusammen 65536 Byte in 35 s. Die letzten 1621 Byte sind null.
+- In der zweiten Sitzung meldet `.../Date` das Datum des Tages in der Form
+  `JJJJ-MM-TTT00:00:00Z`, und die App schreibt nichts mehr.
+- **Quelle [Ref-belegt, selbst geprüft]:** Laut Referenz lädt die App die
+  Datei für Format 2 von
+  `https://devices.suunto-operations.com/devices/gpsorbit/sony`; der Server
+  verlangt weder Konto noch Schlüssel. Am selben Tag ohne Schlüssel geladen,
+  ist die Datei **bytegleich** mit dem, was die App auf die Uhr geschrieben
+  hat (65536 Byte, `Last-Modified` kurz nach Mitternacht UTC). Die App reicht
+  sie also unverändert weiter.
+- Die Referenz sah im September 61440 Byte: Die Länge ist nicht fest und
+  steht in jedem Stück.
+- Offen: ab welchem Alter die App neu lädt. Gesehen sind nur "N/A" (lädt) und
+  das Datum von heute (lädt nicht).
+
+### 13.6 Schlaf: `/Daily/Sleep/Timeline/Data`
+
+```
+GET /Daily/Sleep/Timeline/Data (Verb 1)       -> 200
+Fetch: int64 1514764800000, Text "mdsSlp.sbm" -> 201 nach 1,5 s
+GET /Dev/FileSystem/Stream (Verb 3)           -> 200
+Fetch: Text "mdsSlp.sbm", int32 Offset        -> 100, je 451 Byte als Bytefeld
+  ... Offset jeweils um 451 weiter ...        -> 200 beim letzten Stück
+GET /Dev/FileSystem/FileDelete (Verb 3)       -> 200
+PUT: Text "mdsSlp.sbm"                        -> 200
+```
+
+- Der int64 ist ein Zeitpunkt in Millisekunden (Anfang 2018): "alles, was
+  neuer ist". Die Uhr schreibt daraufhin eine Datei in ihren Speicher, die App
+  liest sie in 94 Antworten (42 kB in 14 s) und löscht sie wieder. Jede
+  Antwort zählt nur ihr eigenes Stück; die Gesamtlänge erfährt die App erst
+  durch den Status 200.
+- Die Datei beginnt mit `SBEM0102`. Sie liegt lokal in captures/; ihr Aufbau
+  steht in 13.8.
+- Kein Handle wird freigegeben, weder der der Schlaf-Ressource noch die beiden
+  unter `/Dev/FileSystem`. Vor dem ersten Lesen und vor dem PUT fragt die
+  Suunto-App `/Meta/Hash` und die Typbeschreibungen ab (Verb 3, eigene
+  Anfragenummern ab 1).
+- Für uns heißt das: Schlaf lesen geht nur mit einem Fetch, der die Uhr eine
+  Datei anlegen lässt, und einem PUT, der sie löscht. Beides ist ein
+  Schreibzugriff im Sinn der Projektregeln; der Nutzer hat ihn am 2026-12-24
+  erlaubt. Was PolkuSync daraus macht: 13.8.
+
+
+### 13.7 Was PolkuSync daraus macht (2026-12-24) – Uhrzeit an der Uhr gelaufen, GPS-Upload noch nicht
+
+Beides nur in Kotlin (core/WatchClock.kt, core/Gnss.kt, app/GnssFile.kt), beides
+nach allem Lesen am Ende des Abrufs, beides abschaltbar (Einstellungen > "Auf
+die Uhr schreiben") und nie im Prüfabruf.
+
+**Uhrzeit.** GET (Verb 1) auf `/Settings/General/TimeZoneInfo`, Wert lesen, PUT,
+Wert noch einmal lesen; kein Release, wie bei der Suunto-App.
+
+- Das Lesen davor ist eine eigene Sicherung: Geschrieben wird nur, wenn die Uhr
+  ihren Wert mit dem Typcode `0x3510` und im Aufbau von 13.4 meldet. Nebenbei
+  sagt es, wie falsch die Uhr ging; das steht im Ergebnis des Abrufs.
+- Der Encoder ist gegen den Mitschnitt geprüft (lokaler Test,
+  `WatchWriteTest`): Aus Zeitpunkt und Zone der beiden PUTs der Suunto-App
+  entstehen dieselben Bytes, die Umstellzeitpunkte eingeschlossen.
+- Gestellt wird nur in Zonen mit Sommerzeit. Mitgeschnitten ist die
+  Normalzeit. **[ANNAHME, vom Nutzer am 2026-12-24 freigegeben]** In der
+  Sommerzeit schreibt die App denselben Aufbau mit `dstActive` wahr und sonst
+  gleichen Feldern. Zur Kontrolle liest sie nach jedem Stellen
+  `/Settings/User/Time/LocalTime/Offset` (nur GET, Fetch, Release) und meldet,
+  wenn die Uhr mit einem anderen Versatz rechnet als das Handy.
+- In Zonen ohne Sommerzeit oder mit anderem Rhythmus schreibt die App nicht
+  und sagt es: Dort wäre schon der Aufbau (leere Liste) geraten.
+
+**GPS-Hilfsdaten.** `.../Date` und `.../Format` lesen (mit Release); nur bei
+Format 2 und veraltetem Stand die Datei laden und schreiben, Ablauf wie in 13.5;
+danach `.../Date` noch einmal lesen.
+
+- **[ANNAHME]** "Veraltet" heißt hier "N/A" oder älter als drei Tage. Die
+  Schwelle der Suunto-App ist nicht bekannt.
+- Die Datei geht nur auf die Uhr, wenn sie so beginnt wie die mitgeschnittene
+  und zwischen 16 und 256 kB groß ist. Eine geladene Datei wird sechs Stunden
+  wiederverwendet.
+- Der Encoder ist gegen den Mitschnitt geprüft: Alle 146 PUTs der Suunto-App
+  entstehen bytegleich aus der Datei.
+- Jede unerwartete Antwort bricht ab. Was die Uhr mit einem halben Upload
+  macht, ist nicht bekannt.
+
+**Suunto-App und PolkuSync zugleich.** Solange die Uhr in der Suunto-App
+eingerichtet ist, verbindet sich die Suunto-App von selbst mit ihr, auch nach
+`am force-stop`: Android führt sie als Begleit-App der Uhr und startet sie
+binnen Sekunden neu. Beide Apps teilten sich dann dieselbe Verbindung, und
+jede sähe die Antworten der anderen. Vor einem Abruf mit PolkuSync muss die
+Suunto-App die Uhr deshalb hergeben (Uhr in der Suunto-App entfernen oder der
+Suunto-App die Berechtigung "Geräte in der Nähe" nehmen). Am 2026-12-24 hat
+der Nutzer ihr die Berechtigung genommen: PolkuSync kam danach ohne neue
+Kopplung an die Uhr, und im Protokoll des Abrufs steht kein fremder Rahmen.
+
+**Erster Lauf an der Uhr (2026-12-24, Debug-Fassung auf dem Testhandy).**
+Ein Abruf ohne neue Workouts, 4,4 s vom Verbinden bis zum Ende:
+
+- Uhrzeit: GET -> 200, der Wert kommt im Aufbau von 13.4 (Typcode `0x3510`,
+  `0x24`, zwei Byte, Struktur). Die Uhr ging 1 s nach. PUT -> Antwort vom Typ
+  `0x07` mit Status 200 nach 0,8 s. Das zweite Lesen liefert Zeit, Versätze,
+  Umstellzeiten und Zonennamen wie geschrieben. Die Füllbytes hinter
+  `dstActive` sind bei jedem Lesen andere; die Uhr putzt sie nicht.
+  **Das Schreiben wirkt also auch ohne die Typ-Abfragen, die die Suunto-App
+  davor sendet.**
+- `/Settings/User/Time/LocalTime/Offset`: Typcode `0x0004`, dann der Versatz
+  als int16 in Minuten; gleich dem des Handys.
+- GPS-Hilfsdaten: `.../Date` nannte den laufenden Tag, `.../Format` 2. Nichts
+  geladen, nichts geschrieben. Der Upload selbst ist mit PolkuSync noch nie
+  gelaufen.
+- Gleich nach dem Handshake schickt die Uhr von sich aus ein GET (Typ `0x0a`)
+  auf einen Pfad unter `/Media/Notification/...`, seit sie wieder in der
+  Suunto-App eingerichtet ist. PolkuSync vermerkt es und antwortet nicht; eine
+  Folge war nicht zu sehen.
+- Noch nicht geprüft: das Stellen einer Uhr, die wirklich falsch geht, die
+  Sommerzeit, und eine Zone ohne Sommerzeit (dort schreibt die App nicht).
+
+### 13.8 Die Schlafdatei der 9 Baro und was PolkuSync damit macht (2026-12-24) – gebaut, an der Uhr noch nicht gelaufen
+
+**Aufbau.** `SBEM0102`, danach Chunks `[id:u8][Länge:u8][Wert]` wie im Workout,
+aber ohne Descriptor-Tabelle: Die ids stehen fest. Die Referenz hat sie an
+einer Race bestimmt (`src/ble/sleepdecoder.*`, dort gegen die Suunto-Cloud
+geprüft). Die Datei der 9 Baro enthält nur einen Teil davon und dazu einen
+Chunk, den die Referenz nicht nennt (id 1):
+
+| id | Typ | Bedeutung |
+|---|---|---|
+| 14 | uint64 | Zeit des Eintrags, Mikrosekunden seit 1970; jeder Eintrag beginnt damit |
+| 13 | Text | `suunto-247-sleep-<Seriennummer>` |
+| 1 | uint8 | Marke: 0 = ein Schlafabschnitt beginnt, 1 = er endet **[ANNAHME]** |
+| 2 | uint64 | Beginn des Abschnitts, gleich der Zeit des Eintrags |
+| 3 | float32 | Dauer in Sekunden, ganzzahlig |
+| 4 | float32 | laut Referenz die Einschlafzeit; hier immer 0 |
+| 5 | uint8 | Güte in Prozent, 255 = kein Wert |
+| 6 | float32 | Tiefschlaf in Sekunden |
+| 7 | float32 | niedrigster Puls in Hertz, 0 = kein Wert |
+| 8 | float32 | mittlerer Puls in Hertz; der Chunk fehlt, wenn kein Puls gemessen wurde |
+
+- Je Schlafabschnitt drei Einträge, in dieser Reihenfolge und zeitlich
+  aufsteigend: `14, 13, 1=0` (Beginn), `14, 13, 1=1` (Ende),
+  `14, 13, 2, 3, 4, 5, 6, 7[, 8]` (Zusammenfassung mit der Zeit des Beginns).
+  Die Dauer ist die Spanne der beiden Marken, auf ganze Sekunden aufgerundet.
+- Eine Nacht besteht oft aus mehreren Abschnitten mit Lücken von Minuten bis
+  Stunden dazwischen. **[ANNAHME]** Die Uhr beginnt nach einer Wachphase einen
+  neuen Abschnitt.
+- Schlafphasen (die ids 25 bis 27 der Race), Leicht- und REM-Schlaf, HRV und
+  SpO2 kommen nicht vor.
+- **[ANNAHME]** Die Zeiten sind Weltzeit, wie in der Referenz. Dafür spricht
+  die eigene Datei: Einschlafen und Aufwachen sind in den Sommermonaten beide
+  um rund eine Stunde früher gestempelt als im Winter.
+- Fehlt der Puls (id 8), fehlt immer auch die Güte; umgekehrt nicht.
+- Die Uhr hält den Schlaf weit länger als die Tagesaktivität: Die Datei der
+  Testuhr reichte mehr als ein Jahr zurück.
+- Mit der Anzeige der Uhr oder der Suunto-App ist noch keine dieser Zahlen
+  verglichen.
+
+**Abruf** (core/SleepSync.kt). Der Ablauf von 13.6, Rahmen für Rahmen; nur die
+Abfragen von `/Meta/Hash` und der Typbeschreibungen fehlen. Geprüft gegen den
+Mitschnitt (lokaler Test, `SleepTest`): die Parameter der Anfrage, die beiden
+Anmeldungen mit Verb 3, alle 94 Leseanfragen und das PUT sind bytegleich.
+
+- Der Zeitstempel ist immer der der Suunto-App (Anfang 2018): Die Uhr liefert
+  jedes Mal alles. **[ANNAHME]** Ein späterer Wert würde die Datei kürzen
+  (laut Referenz "neuer als"); nicht probiert, und gegen falsch gestempelte
+  Nächte wäre er anfällig.
+- Dateiname und die beiden Pfade unter `/Dev/FileSystem` stehen im Code fest.
+- Sobald die Uhr das Anlegen mit 201 bestätigt hat, wird am Ende gelöscht,
+  auch wenn das Lesen scheitert oder der Abruf abgebrochen wird. Kennt die Uhr
+  den Pfad nicht oder antwortet sie nicht mit 201, wird nichts gelesen und
+  nichts gelöscht.
+- **Offen:** ob das PUT ohne die Typ-Abfragen wirkt. Für die Uhrzeit tut es
+  das (13.7); die Referenz berichtet aber von Schreibzugriffen auf
+  `/Dev/FileSystem/Stream`, die ohne sie mit 200 beantwortet wurden und nichts
+  bewirkten. Deshalb sendet die App beim ersten gelungenen Abruf nach dem
+  Löschen einmal dieselbe Leseanfrage wie zuvor (Offset 0) und hält den Status
+  fest: 100 oder 200 hieße, die Datei ist noch da. Das ist die einzige
+  Anfrage, die die Suunto-App so nicht sendet; sie liest nur.
+- Im Ablauf steht der Schlaf nach Tagesaktivität und Ressourcen und vor
+  Uhrzeit und GPS-Hilfsdaten; nie im Prüfabruf; abschaltbar.
+
+**Auswertung** (core/Sleep.kt, nur Kotlin). Gespeichert werden die Einträge der
+Uhr unverändert, je Beginn ein Abschnitt, als Datei im Format der Uhr
+(files/health/sleep.sbm). Eigene Rechnungen der App, nicht Zahlen der Uhr:
+
+- Eine Nacht sind alle Abschnitte, die zwischen 12 Uhr mittags und 12 Uhr des
+  Folgetags beginnen (Zeitzone des Handys); sie zählt zu dem Tag, an dem sie
+  endet.
+- Schlaf und Tiefschlaf der Nacht sind die Summen der Abschnitte, "wach
+  dazwischen" sind die Lücken, Güte und mittlerer Puls sind nach Dauer
+  gewichtet. Was die Uhr selbst für eine Nacht mit mehreren Abschnitten
+  anzeigt, ist nicht bekannt.
+- Regelmäßigkeit: Mittel und Streuung von Einschlafen und Aufwachen über die
+  gezeigten Nächte.
+- In der Datei der Testuhr beginnt kein Abschnitt zwischen 12 und 21 Uhr, und
+  keine Nacht spannt mehr als 12 Stunden. **[ANNAHME]** Die Uhr erfasst Schlaf
+  nur um die an ihr eingestellte Schlafenszeit herum; ein Nickerchen am
+  Nachmittag käme sonst zur folgenden Nacht und zählte bis zum Abend als
+  "wach dazwischen".

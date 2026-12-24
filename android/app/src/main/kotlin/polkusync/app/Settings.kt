@@ -15,7 +15,7 @@ interface TileSource {
     val maxZoom: Int
 }
 
-/** Woher die Karte kommt. Die App geht nur für Kacheln und für Ortsnamen ins Netz. */
+/** Woher die Karte kommt. Die App geht nur für Kacheln, für Ortsnamen und für die GPS-Hilfsdaten der Uhr ins Netz. */
 enum class MapStyle(
     private val labelDe: String,
     private val labelEn: String,
@@ -174,7 +174,83 @@ class Settings(context: Context) {
         _placeServer.value = clean
     }
 
+    /** Beim Abruf auch die Gesundheitsdaten lesen (Tagesaktivität, Ressourcen). */
+    private val _health = MutableStateFlow(prefs.getBoolean("health", true))
+    val health: StateFlow<Boolean> = _health
+
+    fun setHealth(on: Boolean) {
+        prefs.edit().putBoolean("health", on).apply()
+        _health.value = on
+    }
+
+    /**
+     * Beim Abruf Uhrzeit und Zeitzone der Uhr nach dem Handy stellen, wie es die Suunto-App tut.
+     * Einer der beiden Schreibzugriffe auf die Uhr.
+     */
+    private val _setClock = MutableStateFlow(prefs.getBoolean("setClock", true))
+    val setClock: StateFlow<Boolean> = _setClock
+
+    fun setSetClock(on: Boolean) {
+        prefs.edit().putBoolean("setClock", on).apply()
+        _setClock.value = on
+    }
+
+    /**
+     * Beim Abruf veraltete GPS-Hilfsdaten der Uhr erneuern: eine Datei von einem Server von Suunto
+     * laden und unverändert auf die Uhr schreiben. Der zweite Schreibzugriff und der dritte
+     * Netzzugriff der App.
+     */
+    private val _gnss = MutableStateFlow(prefs.getBoolean("gnss", true))
+    val gnss: StateFlow<Boolean> = _gnss
+
+    fun setGnss(on: Boolean) {
+        prefs.edit().putBoolean("gnss", on).apply()
+        _gnss.value = on
+    }
+
+    /**
+     * Beim Abruf den Schlaf lesen. Dafür legt die Uhr eine Datei an, die die App danach wieder
+     * löscht: der dritte Schreibzugriff auf die Uhr.
+     */
+    private val _sleep = MutableStateFlow(prefs.getBoolean("sleep", true))
+    val sleep: StateFlow<Boolean> = _sleep
+
+    fun setSleep(on: Boolean) {
+        prefs.edit().putBoolean("sleep", on).apply()
+        _sleep.value = on
+    }
+
+    /** Wie viel Schlaf je Nacht das Ziel ist, in Minuten; gilt nur in dieser App. */
+    private val _sleepGoal = MutableStateFlow(prefs.getInt("sleepGoal", DEFAULT_SLEEP_GOAL))
+    val sleepGoal: StateFlow<Int> = _sleepGoal
+
+    fun setSleepGoal(minutes: Int) {
+        val goal = minutes.coerceIn(240, 720)
+        prefs.edit().putInt("sleepGoal", goal).apply()
+        _sleepGoal.value = goal
+    }
+
+    /**
+     * Mit welchem Status die Uhr nach dem Löschen der Schlafdatei auf ein erneutes Lesen
+     * geantwortet hat; -1, solange das noch nicht nachgeprüft ist. Geprüft wird nur einmal.
+     */
+    var sleepDeleteCheck: Int
+        get() = prefs.getInt("sleepDeleteCheck", -1)
+        set(value) = prefs.edit().putInt("sleepDeleteCheck", value).apply()
+
+    /** Tagesziel für Schritte; die Uhr gibt ihr eigenes Ziel nicht heraus. */
+    private val _stepGoal = MutableStateFlow(prefs.getInt("stepGoal", DEFAULT_STEP_GOAL))
+    val stepGoal: StateFlow<Int> = _stepGoal
+
+    fun setStepGoal(steps: Int) {
+        val goal = steps.coerceIn(1_000, 100_000)
+        prefs.edit().putInt("stepGoal", goal).apply()
+        _stepGoal.value = goal
+    }
+
     companion object {
+        const val DEFAULT_STEP_GOAL = 10_000
+        const val DEFAULT_SLEEP_GOAL = 480
         const val DEFAULT_PLACE_SERVER = "https://nominatim.openstreetmap.org"
         const val PLACE_POLICY = "https://operations.osmfoundation.org/policies/nominatim/"
     }

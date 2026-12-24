@@ -2,7 +2,10 @@
 
 Aufruf im Repo-Wurzelverzeichnis:
     uv run --with garmin-fit-sdk python android/core/src/test/make_golden.py
-Schreibt nur Prüfsummen (SHA-256), keine Rohdaten, nach resources/golden.properties.
+Schreibt Prüfsummen (SHA-256) nach resources/golden.properties, keine Rohdaten der Workouts.
+Liegt ein Mitschnitt der Original-App in captures/ (btsnoop-suuntoapp-*), kommen die Bytes ihrer
+Schreibzugriffe auf die Zeitangabe dazu, die Prüfsumme ihrer GPS-Hilfsdaten und die Rahmen, mit
+denen sie den Schlaf liest. Die Datei bleibt lokal (.gitignore).
 """
 
 import hashlib
@@ -11,7 +14,7 @@ from pathlib import Path
 
 from garmin_fit_sdk import Decoder, Stream
 
-from suunto import ble, fit, heatshrink, sbem, workout
+from suunto import ble, fit, heatshrink, sbem, snoop, workout
 
 
 def digest(records) -> str:
@@ -83,6 +86,99 @@ for entry_id in workout.available_ids():
         f"segments.{entry_id}={len(w.segments)}",
     ]
     lines += fit_values(entry_id, w)
+
+# Mitschnitt der Original-App: was sie auf die Uhr schreibt (docs/protocol-notes.md, Abschnitt 13)
+parts = sorted(ble.CAPTURES.glob("btsnoop-suuntoapp-*-teil*.log"))
+if parts:
+    frames = snoop.read(*(part.read_bytes() for part in parts)).frames
+    clock = "/Settings/General/TimeZoneInfo"
+    puts = [seen.frame.body[6:] for seen in frames if seen.sent and seen.frame.type == 0x0E and seen.path == clock]
+    replies = [seen.frame.body[8:] for seen in frames if not seen.sent and seen.frame.type == 0x05 and seen.path == clock]
+    lines += [f"snoop.time.put.{number}={body.hex()}" for number, body in enumerate(puts)]
+    lines += [f"snoop.time.reply.{number}={body.hex()}" for number, body in enumerate(replies)]
+    upload = "/Device/GNSS/ExtendedEphemerisData/Upload/0"
+    chunks = [seen.frame.body[6:] for seen in frames if seen.sent and seen.frame.type == 0x0E and seen.path == upload]
+    files = sorted(ble.CAPTURES.glob("suuntoapp-*-gpsorbit-sony.bin"))
+    if chunks and files:
+        lines += [
+            f"snoop.gnss.file={files[-1].name}",
+            f"snoop.gnss.puts={len(chunks)}",
+            f"snoop.gnss.digest={hashlib.sha256(b''.join(chunks)).hexdigest()}",
+        ]
+
+
+def sleep_segments(data: bytes):
+    """Die Schlafdatei der Uhr, unabhängig vom Kotlin-Code gelesen: je Abschnitt ein Tupel."""
+    assert data[:8] == b"SBEM0102"
+    pos, entries = 8, []
+    while pos + 2 <= len(data):
+        chunk_id, length = data[pos], data[pos + 1]
+        pos += 2
+        if length == 0xFF:
+            length = struct.unpack_from("<I", data, pos)[0]
+            pos += 4
+        if chunk_id == 14:
+            entries.append({})
+        if entries:
+            entries[-1][chunk_id] = data[pos : pos + length]
+        pos += length
+    out, end = [], None
+    for entry in entries:
+        time = struct.unpack("<Q", entry[14])[0] // 1000
+        if 1 in entry:
+            if entry[1][0] == 1:
+                end = time
+            continue
+        if 2 not in entry:
+            continue
+        start = struct.unpack("<Q", entry[2])[0] // 1000
+        duration = int(struct.unpack("<f", entry[3])[0] + 0.5)
+        deep = min(int(struct.unpack("<f", entry[6])[0] + 0.5), duration)
+        quality = entry[5][0] if entry[5][0] <= 100 else None
+        low = struct.unpack("<f", entry[7])[0]
+        mean = struct.unpack("<f", entry[8])[0] if 8 in entry else 0.0
+        out.append((
+            start, end if end and end > start else start + duration * 1000, duration, deep, quality,
+            low * 60.0 if low > 0 else None, mean * 60.0 if mean > 0 else None,
+        ))
+        end = None
+    return sorted(out)
+
+
+def sleep_digest(segments) -> str:
+    def bits(value):
+        return "" if value is None else struct.pack(">d", value).hex()
+
+    h = hashlib.sha256()
+    for start, end, duration, deep, quality, low, mean in segments:
+        h.update(f"{start}|{end}|{duration}|{deep}|{'' if quality is None else quality}|{bits(low)}|{bits(mean)}\n".encode())
+    return h.hexdigest()
+
+
+# Schlaf: die Rahmen der Original-App und die Datei, die sie dabei gelesen hat (Abschnitt 13.6)
+sleep_files = sorted(ble.CAPTURES.glob("suuntoapp-*-sleep-mdsSlp.sbm"))
+if parts and sleep_files:
+    name = b"mdsSlp.sbm"
+    stream, delete, timeline = "/Dev/FileSystem/Stream", "/Dev/FileSystem/FileDelete", "/Daily/Sleep/Timeline/Data"
+    sent = [seen for seen in frames if seen.sent]
+    render = [seen.frame.body[6:] for seen in sent if seen.frame.type == 0x0D and seen.path == timeline and name in seen.frame.body]
+    reads = [seen.frame.body[6:] for seen in sent if seen.frame.type == 0x0D and seen.path == stream and name in seen.frame.body]
+    stream_get = [seen.frame.body for seen in sent if seen.frame.type == 0x0A and seen.path == stream]
+    delete_get = [seen.frame.body for seen in sent if seen.frame.type == 0x0A and seen.path == delete]
+    delete_put = [seen.frame.body[6:] for seen in sent if seen.frame.type == 0x0E and seen.path == delete and name in seen.frame.body]
+    segments = sleep_segments(sleep_files[-1].read_bytes())
+    lines += [
+        f"snoop.sleep.file={sleep_files[-1].name}",
+        f"snoop.sleep.render={render[0].hex()}",
+        f"snoop.sleep.stream.get={stream_get[0].hex()}",
+        f"snoop.sleep.reads={len(reads)}",
+        f"snoop.sleep.reads.digest={hashlib.sha256(b''.join(reads)).hexdigest()}",
+        f"snoop.sleep.delete.get={delete_get[0].hex()}",
+        f"snoop.sleep.delete.put={delete_put[0].hex()}",
+        f"sleep.segments={len(segments)}",
+        f"sleep.digest={sleep_digest(segments)}",
+    ]
+
 target = Path(__file__).parent / "resources" / "golden.properties"
 target.write_text("\n".join(lines) + "\n")
 print(target, len(lines) - 1, "Werte")

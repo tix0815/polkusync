@@ -4,21 +4,37 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import polkusync.core.ClockOutcome
+import polkusync.core.GNSS_FORMAT
 import polkusync.core.PullListener
 import polkusync.core.PullResult
 import polkusync.core.RawStore
+import polkusync.core.SbemException
+import polkusync.core.SleepOutcome
 import polkusync.core.Texts
 import polkusync.core.Whiteboard
 import polkusync.core.WhiteboardException
 import polkusync.core.exportWorkout
+import polkusync.core.gnssIsStale
+import polkusync.core.pullActivity
 import polkusync.core.pullEntries
+import polkusync.core.decodeSleep
+import polkusync.core.pullRecovery
+import polkusync.core.pullSleepFile
+import polkusync.core.sleepNights
+import polkusync.core.readGnssState
+import polkusync.core.syncClock
 import polkusync.core.tr
+import polkusync.core.uploadGnss
 
 /** Hochzählen, wenn sich der Inhalt von GPX oder FIT ändert (zuletzt: Kennzahlen der Uhr, Höhenkorrektur). */
 const val EXPORT_VERSION = "2"
@@ -61,19 +77,58 @@ private fun kb(bytes: Number): String = String.format(Texts.locale, "%.0f kB", b
 
 private fun whole(value: Double): String = String.format(Locale.ROOT, "%.0f", value)
 
+/** Eine Abweichung in Worten: 14 s, 3 min, 2 h 5 min, 21 Tage 4 h. */
+private fun span(seconds: Long): String {
+    val s = kotlin.math.abs(seconds)
+    return when {
+        s < 60 -> "$s s"
+        s < 3_600 -> "${s / 60} min"
+        s < 86_400 -> "${s / 3_600} h ${s % 3_600 / 60} min"
+        else -> tr("${s / 86_400} Tage ${s % 86_400 / 3_600} h", "${s / 86_400} days ${s % 86_400 / 3_600} h")
+    }
+}
+
+/** "die Uhr ging 3 min nach" bzw. "stimmte auf 1 s". */
+private fun drift(aheadSeconds: Long): String = when {
+    kotlin.math.abs(aheadSeconds) <= 2 -> tr("sie stimmte schon", "it was already right")
+    aheadSeconds > 0 -> tr("sie ging ${span(aheadSeconds)} vor", "it was ${span(aheadSeconds)} fast")
+    else -> tr("sie ging ${span(aheadSeconds)} nach", "it was ${span(aheadSeconds)} slow")
+}
+
+/** So weit zurück fragt der erste Abruf der Gesundheitsdaten. Wie viel die Uhr aufbewahrt, ist nicht bekannt. */
+private const val HEALTH_FIRST_DAYS = 30L
+
+/**
+ * Jeder weitere Abruf setzt so weit vor dem neuesten gespeicherten Satz an. Der letzte Block
+ * eines Abrufs kann noch unfertig gewesen sein; so wird er noch einmal gelesen und ersetzt.
+ */
+private const val HEALTH_REREAD_MS = 20 * 60_000L
+
 /**
  * Ein kompletter Abruf wie `suunto sync` am Mac: alles holen, was die Uhr hat und
  * hier fehlt, dann GPX und FIT schreiben und nach Download/PolkuSync kopieren.
  *
  * [verify] macht daraus einen Prüfabruf: Alle Einträge der Uhr werden noch einmal
  * gelesen und Byte für Byte mit den gespeicherten Rohdaten verglichen. Dabei wird
- * nichts gespeichert und nichts überschrieben; auf der Uhr wird wie immer nur gelesen.
+ * nichts gespeichert und nichts überschrieben, und auf der Uhr wird nur gelesen.
+ *
+ * Der normale Abruf schreibt an zwei Stellen auf die Uhr, wenn es eingeschaltet ist: Uhrzeit
+ * und Zeitzone (core/WatchClock.kt) und die GPS-Hilfsdaten (core/Gnss.kt). Beides kommt nach
+ * den Workouts und den Gesundheitsdaten, damit ein Fehler dort das Lesen nicht aufhält.
  */
 class SyncRun(private val context: Context, private val output: SyncOutput, private val verify: Boolean = false) {
     private val store = RawStore(File(context.filesDir, "captures"))
     private val exports = exportsDir(context)
     private val publisher = Publisher(context)
     private val publish = App.instance.settings.publish.value
+
+    /** Was der Abruf der Gesundheitsdaten ergeben hat, für die Zusammenfassung; null, wenn er nicht lief. */
+    private var healthNote: String? = null
+
+    /** Was das Stellen der Uhr und die GPS-Hilfsdaten ergeben haben; null, wenn es nichts zu sagen gibt. */
+    private var sleepNote: String? = null
+    private var clockNote: String? = null
+    private var gnssNote: String? = null
 
     private fun say(text: String) = output.line(text)
 
@@ -105,9 +160,205 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
             if (exported > 0) append(tr(", $exported Dateien nach Download/${Publisher.FOLDER} kopiert", ", $exported files copied to Download/${Publisher.FOLDER}"))
             append(".")
             if (result.failed.isNotEmpty()) append(tr(" ${result.failed.size} unvollständig übertragen – bitte noch einmal versuchen.", " ${result.failed.size} transferred incompletely – please try again."))
+            healthNote?.let { append(" ").append(it) }
+            sleepNote?.let { append(" ").append(it) }
+            clockNote?.let { append(" ").append(it) }
+            gnssNote?.let { append(" ").append(it) }
         }
         say(summary)
         summary
+    }
+
+    /**
+     * Liest nach den Workouts die Gesundheitsdaten: Tagesaktivität, dann Ressourcen. Die beiden
+     * hängen nicht voneinander ab; scheitert eines, kommt das andere trotzdem an die Reihe, und
+     * der Abruf der Workouts gilt weiter als gelungen. Auf der Uhr wird nur gelesen.
+     */
+    private suspend fun pullHealth(whiteboard: Whiteboard) {
+        val app = App.instance
+        val known = app.health.current()
+        val now = System.currentTimeMillis()
+        val firstCursor = now - HEALTH_FIRST_DAYS * 86_400_000L
+        val notes = ArrayList<String>()
+
+        status(tr("Lese die Tagesaktivität …", "Reading the daily activity …"))
+        try {
+            val since = known.activity.lastOrNull()?.let { it.rawTimeMs - HEALTH_REREAD_MS } ?: firstCursor
+            val started = SystemClock.elapsedRealtime()
+            var shown = 0L
+            val pull = pullActivity(whiteboard, since) { count, newestMs ->
+                val at = SystemClock.elapsedRealtime()
+                if (at - shown >= 300) {
+                    shown = at
+                    status(tr("Tagesaktivität: $count Blöcke, bis ${localTime(newestMs / 1000)}", "Daily activity: $count blocks, up to ${localTime(newestMs / 1000)}"))
+                }
+            }
+            val added = app.health.addActivity(pull.records)
+            val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
+            say(tr("Tagesaktivität: ${pull.records.size} Blöcke zu 10 Minuten gelesen, $added davon neu (${pull.fragments} Abrufe, ${whole(seconds)} s).", "Daily activity: ${pull.records.size} ten-minute blocks read, $added of them new (${pull.fragments} requests, ${whole(seconds)} s)."))
+            if (!pull.complete) say(tr("  Das war noch nicht alles; der nächste Abruf holt den Rest.", "  That was not everything yet; the next sync fetches the rest."))
+            notes.add(if (added == 1) tr("1 neuer Block Tagesaktivität", "1 new block of daily activity") else tr("$added neue Blöcke Tagesaktivität", "$added new blocks of daily activity"))
+        } catch (error: WhiteboardException) {
+            say(tr("Tagesaktivität nicht gelesen: ${error.message}", "Daily activity not read: ${error.message}"))
+            notes.add(tr("Tagesaktivität nicht lesbar", "daily activity not readable"))
+        }
+
+        status(tr("Lese die Ressourcen …", "Reading the resources …"))
+        try {
+            val since = known.recovery.lastOrNull()?.let { it.timeS - HEALTH_REREAD_MS / 1000 } ?: (firstCursor / 1000)
+            val pull = pullRecovery(whiteboard, since)
+            val added = app.health.addRecovery(pull.records)
+            say(tr("Ressourcen: ${pull.records.size} Werte gelesen, $added davon neu.", "Resources: ${pull.records.size} values read, $added of them new."))
+            if (added > 0) notes.add(tr("$added neue Ressourcen-Werte", "$added new resource values"))
+        } catch (error: WhiteboardException) {
+            say(tr("Ressourcen nicht gelesen: ${error.message}", "Resources not read: ${error.message}"))
+        }
+
+        healthNote = tr("Gesundheit: ${notes.joinToString(", ")}.", "Health: ${notes.joinToString(", ")}.")
+    }
+
+    /**
+     * Liest den Schlaf: Die Uhr legt dafür eine Datei an, die App liest sie und löscht sie auf der
+     * Uhr wieder, wie die Suunto-App. Die Uhr liefert jedes Mal alles, was sie hat.
+     */
+    private suspend fun pullSleep(whiteboard: Whiteboard) {
+        val app = App.instance
+        status(tr("Lese den Schlaf …", "Reading sleep …"))
+        try {
+            val started = SystemClock.elapsedRealtime()
+            var shown = 0L
+            val check = app.settings.sleepDeleteCheck < 0
+            val pull = pullSleepFile(whiteboard, checkDeleted = check) { bytes ->
+                val at = SystemClock.elapsedRealtime()
+                if (at - shown >= 300) {
+                    shown = at
+                    status(tr("Schlaf: ${kb(bytes)} gelesen", "Sleep: ${kb(bytes)} read"))
+                }
+            }
+            val file = pull.file
+            when {
+                pull.outcome == SleepOutcome.UNKNOWN_WATCH -> {
+                    sleepNote = tr("Schlaf: Diese Uhr gibt ihn nicht auf dem bekannten Weg heraus (Status ${pull.status}).", "Sleep: this watch does not hand it out the known way (status ${pull.status}).")
+                }
+                pull.outcome == SleepOutcome.NO_FILE || file == null -> {
+                    sleepNote = tr("Schlaf: Die Uhr hat keine Datei angelegt (Status ${pull.status}).", "Sleep: the watch created no file (status ${pull.status}).")
+                }
+                else -> {
+                    val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
+                    val records = decodeSleep(file)
+                    val added = app.health.addSleep(records)
+                    val nights = sleepNights(records, ZoneId.systemDefault()).size
+                    say(tr("Schlaf: ${kb(file.size)} in ${whole(seconds)} s gelesen (${pull.fragments} Abrufe), ${records.size} Abschnitte aus $nights Nächten, $added davon neu.", "Sleep: ${kb(file.size)} read in ${whole(seconds)} s (${pull.fragments} requests), ${records.size} segments from $nights nights, $added of them new."))
+                    sleepNote = when {
+                        added == 0 -> tr("Schlaf: nichts Neues.", "Sleep: nothing new.")
+                        added == 1 -> tr("Schlaf: 1 neuer Abschnitt.", "Sleep: 1 new segment.")
+                        else -> tr("Schlaf: $added neue Abschnitte.", "Sleep: $added new segments.")
+                    }
+                    if (!pull.deleted) {
+                        sleepNote += tr(" Die Datei auf der Uhr ließ sich nicht löschen.", " The file on the watch could not be deleted.")
+                    }
+                    pull.afterDelete?.let { after ->
+                        app.settings.sleepDeleteCheck = after
+                        // 100 oder 200 hieße: Die Datei ist noch da, das Löschen hat nicht gewirkt.
+                        say(
+                            if (after == 100 || after == 200) tr("Schlaf: Die Uhr hat das Löschen bestätigt, gibt die Datei danach aber noch heraus (Status $after).", "Sleep: the watch confirmed the deletion but still hands out the file afterwards (status $after).")
+                            else tr("Schlaf: Nach dem Löschen ist die Datei auf der Uhr nicht mehr lesbar (Status $after).", "Sleep: after the deletion the file on the watch can no longer be read (status $after)."),
+                        )
+                    }
+                }
+            }
+        } catch (error: WhiteboardException) {
+            sleepNote = tr("Schlaf nicht gelesen: ${error.message}.", "Sleep not read: ${error.message}.")
+        } catch (error: SbemException) {
+            sleepNote = tr("Schlafdatei nicht lesbar: ${error.message}.", "Sleep file not readable: ${error.message}.")
+        }
+        sleepNote?.let { say(it) }
+    }
+
+    /**
+     * Stellt Uhrzeit und Zeitzone der Uhr nach dem Handy. Ein Schreibzugriff, in genau der Form
+     * der Suunto-App; was nicht mitgeschnitten ist, wird nicht geschrieben, nur gemeldet.
+     */
+    private suspend fun setClock(whiteboard: Whiteboard) {
+        status(tr("Stelle die Uhrzeit …", "Setting the time …"))
+        try {
+            val zone = ZoneId.systemDefault()
+            // Auch in der Sommerzeit: vom Nutzer am 2026-12-24 freigegeben, obwohl nur der Winter mitgeschnitten ist.
+            val result = syncClock(whiteboard, zone, summerToo = true)
+            val was = result.aheadSeconds?.let { drift(it) }
+            clockNote = when (result.outcome) {
+                ClockOutcome.SET -> tr("Uhrzeit gestellt ($was).", "Time set ($was).")
+                ClockOutcome.UNKNOWN_WATCH -> tr("Uhrzeit nicht gestellt: Diese Uhr macht ihre Zeitangabe anders als die Testuhr.", "Time not set: this watch reports its time differently from the test watch.")
+                ClockOutcome.UNSUPPORTED_ZONE -> tr("Uhrzeit nicht gestellt: Für die Zeitzone ${zone.id} ist nicht bekannt, was die Suunto-App schreibt ($was).", "Time not set: for the time zone ${zone.id} it is not known what the Suunto app writes ($was).")
+                ClockOutcome.SUMMER_UNVERIFIED -> tr("Uhrzeit nicht gestellt: Was die Suunto-App in der Sommerzeit schreibt, ist noch nicht mitgeschnitten ($was).", "Time not set: what the Suunto app writes during summer time has not been captured yet ($was).")
+                ClockOutcome.REFUSED -> tr("Uhrzeit nicht gestellt: Die Uhr hat mit Status ${result.status} abgelehnt.", "Time not set: the watch refused with status ${result.status}.")
+                ClockOutcome.MISMATCH ->
+                    if (result.localOffset != null && result.localOffset != result.phoneOffset) {
+                        tr("Uhrzeit geschrieben, aber die Uhr rechnet mit ${result.localOffset} min Versatz statt ${result.phoneOffset}. Bitte an der Uhr nachsehen.", "Time written, but the watch uses an offset of ${result.localOffset} min instead of ${result.phoneOffset}. Please check on the watch.")
+                    } else {
+                        tr("Uhrzeit geschrieben, aber die Uhr meldet danach etwas anderes. Bitte an der Uhr nachsehen.", "Time written, but afterwards the watch reports something else. Please check on the watch.")
+                    }
+            }
+            say(clockNote!!)
+        } catch (error: WhiteboardException) {
+            clockNote = tr("Uhrzeit nicht gestellt: ${error.message}", "Time not set: ${error.message}")
+            say(clockNote!!)
+        }
+    }
+
+    /**
+     * Erneuert die GPS-Hilfsdaten der Uhr, wenn sie veraltet sind: fragt die Uhr nach Stand und
+     * Format, lädt die Datei (der dritte Netzzugriff der App) und schreibt sie unverändert auf die Uhr.
+     */
+    private suspend fun updateGnss(whiteboard: Whiteboard) {
+        status(tr("Prüfe die GPS-Hilfsdaten …", "Checking the GPS assistance data …"))
+        try {
+            val state = readGnssState(whiteboard)
+            if (state.format != GNSS_FORMAT) {
+                say(tr("GPS-Hilfsdaten: Die Uhr meldet Format ${state.format}; dafür ist der Ablauf nicht bekannt, nichts geschrieben.", "GPS assistance data: the watch reports format ${state.format}; the procedure for it is not known, nothing written."))
+                return
+            }
+            when (gnssIsStale(state.date, LocalDate.now(ZoneOffset.UTC))) {
+                null -> {
+                    say(tr("GPS-Hilfsdaten: Stand der Uhr nicht lesbar (${state.date}), nichts geschrieben.", "GPS assistance data: the watch's date is not readable (${state.date}), nothing written."))
+                    return
+                }
+                false -> {
+                    say(tr("GPS-Hilfsdaten der Uhr sind aktuell (Stand ${state.date?.take(10)}).", "The watch's GPS assistance data is current (date ${state.date?.take(10)})."))
+                    return
+                }
+                true -> Unit
+            }
+            status(tr("Lade die GPS-Hilfsdaten …", "Downloading the GPS assistance data …"))
+            val data = try {
+                withContext(Dispatchers.IO) { GnssFile(context).load() }
+            } catch (error: IOException) {
+                gnssNote = tr("GPS-Hilfsdaten nicht geladen: ${error.message}.", "GPS assistance data not downloaded: ${error.message}.")
+                say(gnssNote!!)
+                return
+            }
+            say(tr("GPS-Hilfsdaten geladen (${kb(data.size)}), schreibe sie auf die Uhr …", "GPS assistance data downloaded (${kb(data.size)}), writing it to the watch …"))
+            val started = SystemClock.elapsedRealtime()
+            var shown = 0L
+            uploadGnss(whiteboard, data) { sent, total ->
+                val at = SystemClock.elapsedRealtime()
+                if (at - shown >= 300) {
+                    shown = at
+                    status(tr("GPS-Hilfsdaten: ${sent * 100L / total} %", "GPS assistance data: ${sent * 100L / total} %"))
+                }
+            }
+            val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
+            val after = readGnssState(whiteboard)
+            gnssNote = if (gnssIsStale(after.date, LocalDate.now(ZoneOffset.UTC)) == false) {
+                tr("GPS-Hilfsdaten erneuert (Stand ${after.date?.take(10)}).", "GPS assistance data renewed (date ${after.date?.take(10)}).")
+            } else {
+                tr("GPS-Hilfsdaten geschrieben, aber die Uhr meldet danach den Stand ${after.date}.", "GPS assistance data written, but afterwards the watch reports the date ${after.date}.")
+            }
+            say(tr("${gnssNote} ${kb(data.size)} in ${whole(seconds)} s.", "${gnssNote} ${kb(data.size)} in ${whole(seconds)} s."))
+        } catch (error: WhiteboardException) {
+            gnssNote = tr("GPS-Hilfsdaten nicht erneuert: ${error.message}.", "GPS assistance data not renewed: ${error.message}.")
+            say(gnssNote!!)
+        }
     }
 
     private suspend fun verifyRun(): String {
@@ -215,7 +466,14 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
 
                     override fun notSaved(id: Long, reason: String) = say(tr("  NICHT gespeichert: $reason", "  NOT saved: $reason"))
                 }
-                entries.size to pullEntries(whiteboard, entries, entries.map { it.id }, target, listener)
+                val pulled = pullEntries(whiteboard, entries, entries.map { it.id }, target, listener)
+                if (!verify && App.instance.settings.health.value) pullHealth(whiteboard)
+                // Der Schlaf endet mit einem Schreibzugriff: Die Datei, die die Uhr dafür anlegt, wird gelöscht.
+                if (!verify && App.instance.settings.health.value && App.instance.settings.sleep.value) pullSleep(whiteboard)
+                // Erst nach allem Lesen: die beiden übrigen Schreibzugriffe.
+                if (!verify && App.instance.settings.setClock.value) setClock(whiteboard)
+                if (!verify && App.instance.settings.gnss.value) updateGnss(whiteboard)
+                entries.size to pulled
             }
         } finally {
             link.close()

@@ -36,9 +36,9 @@ CLAUDE.md nicht erlaubt und muss pro Funktion bewusst freigegeben werden.
 | FIT-Export | **läuft** | `suunto export`, `suunto sync`; mit dem Garmin-FIT-SDK-Decoder geprüft |
 | Inkrementeller Abruf | **läuft** | `suunto sync` holt nur, was in captures/ fehlt |
 | Runden, Pausen, Intervalle | teilweise | Pausen dekodiert; Runden/Intervalle liegen als Ereignisse vor, nicht ausgewertet. Die 1-km-Runden der App sind von der App berechnet, nicht von der Uhr |
-| Tagesaktivität (Schritte, Kalorien, Puls in 10-min-Blöcken) | Ref | `/Activity/TrendData`; ob an der 9 Baro geprüft, sagt die Referenz nicht |
-| Schlaf | Ref | Uhr rendert eine Datei, die gelesen und wieder gelöscht wird. Das Löschen ist ein Write |
-| Erholung | Ref | `/Activity/Moments/Sync/Data` |
+| Tagesaktivität (Schritte, Kalorien, Puls in 10-min-Blöcken) | **läuft** | `/Activity/TrendData`; Android-App, erster Abruf an der Uhr am 2026-12-24. Zahlen noch nicht mit der Uhr verglichen |
+| Schlaf | **gebaut, an der Uhr ungetestet** | Die Uhr rendert auf Anfrage eine Datei, die gelesen und wieder gelöscht wird (das Löschen ist ein Write; vom Nutzer am 2026-12-24 erlaubt). Ablauf und Aufbau der Datei aus dem Mitschnitt der Suunto-App an der Testuhr (Notizen 13.6, 13.8). Die 9 Baro meldet Dauer, Tiefschlaf, Güte und Puls je Schlafabschnitt, keine Schlafphasen |
+| Erholung (Ressourcen) | **läuft** | `/Activity/Moments/Sync/Data`; die Testuhr liefert Werte (2026-12-24), die 9 Baro der Referenz lieferte keine |
 | Akkustand | offen | Standard-Battery-Service ist in der GATT-Tabelle sichtbar, nicht gelesen |
 | Uhr-Infos (Firmware, Seriennummer, Modell) | **läuft** | stehen in der Descriptor-Tabelle |
 
@@ -47,9 +47,9 @@ CLAUDE.md nicht erlaubt und muss pro Funktion bewusst freigegeben werden.
 | Funktion | Status | Bemerkung |
 |---|---|---|
 | Benachrichtigungen (Anrufe, Nachrichten) | Ref-9Baro | Schreibt. Die 9 Baro braucht ein eigenes Profil und `/Settings/Ble/AncsEnabled = 1`. Auf Android zusätzlich ein Notification-Listener |
-| GPS-Assistenzdaten (schneller Fix) | Ref-9Baro | Schreibt 61 kB in 453-Byte-Stücken, dauert Minuten. Die Daten müssen aus dem Internet kommen (Suunto-Server, ohne Konto) – Ausnahme von "keine Cloud-Aufrufe" nötig |
+| GPS-Assistenzdaten (schneller Fix) | **gebaut, an der Uhr ungetestet** | Vom Nutzer am 2026-12-24 gewünscht, samt Schreibzugriff und Netzzugriff. Die App fragt die Uhr nach dem Stand, lädt bei veralteten Daten die Datei vom Suunto-Server (ohne Konto) und schreibt sie in 453-Byte-Stücken auf die Uhr, wie die Suunto-App im Mitschnitt (Notizen 13.5, 13.7) |
 | Einzelne Einstellungen lesen/schreiben | Ref-9Baro | Schreibt. Nur einzelne Pfade bekannt (z. B. AncsEnabled, Wochenbeginn) |
-| Uhrzeit, Datum, Zeitzone | offen | Laut Referenz schreibt die App die Zeitzone per PUT; Details nicht ausgewertet |
+| Uhrzeit, Datum, Zeitzone | **gebaut, an der Uhr einmal gelaufen** | Vom Nutzer am 2026-12-24 gewünscht. Ein PUT auf `/Settings/General/TimeZoneInfo`, bytegleich mit dem der Suunto-App im Mitschnitt (Notizen 13.4, 13.7). Nur für Zonen mit Sommerzeit; gelaufen ist die Normalzeit, die Sommerzeit ist freigegeben und ungetestet |
 | Routen auf die Uhr | offen | Kein Pfad, kein Mitschnitt in der Referenz |
 | POIs auf die Uhr (max. 250) | offen | wie Routen |
 | Sportmodi anpassen (Datenfelder, Layout) | offen | Pfade `/SportMode2/...` stehen in der App, Protokoll nicht entschlüsselt |
@@ -109,6 +109,7 @@ Diagramme, Statistiken), importiert FIT-Dateien und holt im Hintergrund ab.
 Dazu kommen Exporte in acht Formaten mit Ausschnitt, Privatzone, Vereinfachen
 und Markern, der Tour-Export über mehrere Tage und Namen je Etappe (Ortsnamen
 von Start und Ziel, eigener Name). Routenplanung ist zurückgestellt.
-Dieser Teil ist erst im Emulator geprüft. Offen ist, ob Tagesaktivität und
-Schlaf zu den "eigenen Daten" zählen sollen; Schlaf lesen würde nach dem Muster
-der Referenz einen Schreibzugriff brauchen (Datei auf der Uhr löschen).
+Dieser Teil ist erst im Emulator geprüft. Seit 2026-12-24 zählen Tagesaktivität,
+Erholung und Schlaf zum Umfang (Reiter "Gesundheit" der App). Schlaf lesen
+braucht einen Schreibzugriff (die Datei, die die Uhr dafür anlegt, wird danach
+gelöscht); der Weg ist seit dem Mitschnitt bekannt und gebaut.

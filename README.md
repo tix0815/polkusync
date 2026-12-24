@@ -43,6 +43,20 @@ owner and is used here only to say which watch this works with.
 - Every stage carries the place names of its start and finish and can be
   given a name of its own.
 - Import of FIT files (single, several, or a ZIP).
+- Health tab (after 0.3, not released yet): steps, active energy and heart
+  rate from the watch's ten-minute blocks, and sleep (duration, deep sleep,
+  quality, heart rate, time awake, sleep times and how regular they are), per
+  day and as trends over a week, four weeks, six months and a year. Reading
+  the activity has run against the watch once; reading sleep has not yet, and
+  the views have only been checked in the emulator. A Suunto 9 Baro records
+  no sleep stages, so there are none to show.
+- Sets the watch's time and time zone on every sync and renews its GPS
+  assistance data (predicted satellite orbits for a faster fix), both the way
+  the vendor app does it (after 0.3, not released yet). Setting the time has
+  run against the watch once; the upload of the GPS data has not yet.
+- Writes to the watch in three places only, each exactly as recorded from the
+  vendor app and each with its own switch: the time, the GPS assistance data,
+  and deleting the temporary file the watch creates when asked for sleep.
 - Coordinates in decimal degrees, degrees-minutes, degrees-minutes-seconds
   and UTM.
 - German and English. The app follows the device language and can be switched
@@ -50,7 +64,7 @@ owner and is used here only to say which watch this works with.
 
 ### Network access
 
-The app goes online for two things only, both optional:
+The app goes online for three things only, all optional:
 
 - map tiles (cached on the device for 30 days, only for the area on screen,
   two requests at a time): the base maps from tile.openstreetmap.org,
@@ -62,7 +76,12 @@ The app goes online for two things only, both optional:
   workout starts at home, that is where you live. The public server has a
   [usage policy](https://operations.osmfoundation.org/policies/nominatim/);
   the app asks at most every 2.5 seconds and never twice for the same place,
-  and the server can be changed in the settings.
+  and the server can be changed in the settings;
+- the GPS assistance data for the watch: one file from a Suunto server
+  (devices.suunto-operations.com), the same one the vendor app fetches, only
+  when the watch reports that its data is older than three days. The request
+  carries no account, no key and nothing about you, the watch or your
+  workouts; the server sees your IP address like any other.
 
 ### Status
 
@@ -72,6 +91,10 @@ written on the phone are byte-identical to those of the Mac tool. Most of the
 interface has so far only been checked in the emulator, and none of the
 exported files has been opened in third-party software yet. Other watch
 models are untested. Details and open questions: `docs/protocol-notes.md`.
+
+Setting the clock is so far limited to the one case recorded from the vendor
+app: a time zone with daylight saving time, during standard time. In any other
+case the app leaves the clock alone and says so in the sync result.
 
 The watch keeps a single pairing. While it is paired with the vendor app it
 refuses this one, and the other way round.

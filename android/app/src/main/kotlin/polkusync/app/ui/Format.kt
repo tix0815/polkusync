@@ -78,6 +78,19 @@ fun clockSeconds(time: OffsetDateTime): String = CLOCK_SECONDS.format(time)
 
 fun monthName(date: LocalDate): String = formatter("MMMM yyyy", "MMMM yyyy").format(date)
 
+/** Mo., 22. Dez. / Mon, 22 Dec */
+fun dayBrief(date: LocalDate): String = formatter("EE, d. MMM", "EEE, d MMM").format(date)
+
+/** 22. Dez. / 22 Dec */
+fun dayMonth(date: LocalDate): String = formatter("d. MMM", "d MMM").format(date)
+
+/** Dez. / Dec; im Januar mit Jahr, damit der Jahreswechsel in einer Achse zu sehen ist. */
+fun monthShort(date: LocalDate): String =
+    if (date.monthValue == 1) formatter("MMM yy", "MMM yy").format(date) else formatter("MMM", "MMM").format(date)
+
+/** Mo. / Mon */
+fun weekdayShort(date: LocalDate): String = formatter("EE", "EEE").format(date)
+
 /** +02:00 */
 fun utcOffset(offsetMin: Int): String =
     String.format(ROOT, "UTC%s%02d:%02d", if (offsetMin < 0) "−" else "+", abs(offsetMin) / 60, abs(offsetMin) % 60)

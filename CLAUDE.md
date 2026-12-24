@@ -29,10 +29,34 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   je Tag. Jede Etappe trägt die Ortsnamen von Start und Ziel und kann einen
   eigenen Namen bekommen.
 - Netz: Die App darf nur für Kartenkacheln und für die Ortsnamen von Start und
-  Ziel ins Netz (Rückwärtssuche bei Nominatim/OpenStreetMap, abschaltbar).
-- Weiterhin nicht: Suunto-Cloud, Heatmaps, Firmware-Updates, Schreiben auf die
-  Uhr. Einzige denkbare Ausnahme beim Schreiben: eine Abhol-Bestätigung, falls
-  sie nötig wäre (nach heutigem Wissen nicht, docs/protocol-notes.md 5.5).
+  Ziel ins Netz (Rückwärtssuche bei Nominatim/OpenStreetMap, abschaltbar),
+  seit 2026-12-24 dazu für die GPS-Hilfsdaten (siehe unten).
+- Gesundheit (Nutzer, 2026-12-24): Die App soll auch die Gesundheitsfunktionen
+  bekommen: Schlaf, Tagesaktivität, Puls und Erholung mit Historie, Diagrammen
+  und Auswertungen; Vorbilder Garmin und Suunto-App. Schlaf ist ausdrücklich
+  gewünscht. Der Weg ist seit dem Mitschnitt bekannt (Notizen 13.6): Die Uhr
+  legt auf Anfrage eine Datei an, die gelesen und danach auf der Uhr gelöscht
+  wird. Diesen Schreibzugriff hat der Nutzer am 2026-12-24 erlaubt. Gebaut am
+  selben Tag (siehe Stand), an der Uhr noch nicht gelaufen.
+- Uhrzeit (Nutzer, 2026-12-24): Die App soll die Uhr beim Abruf stellen, wie
+  es die Suunto-App tut; nach leerem Akku bleibt die Uhr sonst auf der alten
+  Zeit stehen. Das ist ein Schreibzugriff. Noch nicht gebaut, weil nicht
+  bekannt ist, was die Suunto-App dafür schreibt (Abschnitt 12).
+- GPS-Hilfsdaten (Nutzer, 2026-12-24): Die App soll der Uhr die
+  Bahnvorhersagen der Satelliten bringen, wie es die Suunto-App im Schritt
+  "Optimizing GPS performance" tut; ohne sie dauert der erste GPS-Fix
+  deutlich länger. Dafür hat der Nutzer zweierlei ausdrücklich erlaubt und
+  gewollt: einen weiteren Schreibzugriff auf die Uhr (laut Referenz rund
+  60 kB in vielen Stücken) und einen weiteren Netzzugriff (laut Referenz eine
+  Datei von einem Suunto-Server, ohne Konto und ohne Zugangsdaten). Noch
+  nicht gebaut; was die Suunto-App an dieser Uhr dafür sendet, soll der
+  Mitschnitt vom 2026-12-24 zeigen.
+- Weiterhin nicht: Suunto-Cloud (kein Konto, kein Hochladen; einzige Ausnahme
+  ist das Laden der GPS-Hilfsdaten, siehe oben), Heatmaps, Firmware-Updates,
+  Schreiben auf die Uhr. Ausnahmen beim Schreiben: das Stellen der Uhrzeit,
+  die GPS-Hilfsdaten und das Anlegen und Löschen der Schlafdatei (alle drei
+  gewünscht, siehe oben) und denkbar eine Abhol-Bestätigung, falls sie nötig
+  wäre (nach heutigem Wissen nicht, docs/protocol-notes.md 5.5).
 - Routenplanung ist gewünscht, aber laut Nutzer (2026-12-23) erst einmal nicht
   wichtig; nicht begonnen und nicht spezifiziert.
 Was die Suunto-App sonst kann: docs/feature-inventory.md.
@@ -125,7 +149,82 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Debug-Fassung 0.3 ist auf dem Testhandy, und dort funktionieren
   Kartenebenen und Detailgrad laut Nutzer (2026-12-23 nachts, ohne
   Einzelheiten).
-- Offen an der App: ein langer Abruf im Akkubetrieb (bisher nur am Kabel und
+- Gesundheit (2026-12-24, Arbeitsstand nach 0.3, noch keine neue
+  Versionsnummer): zweiter Reiter "Gesundheit" neben "Workouts" (untere
+  Leiste). Der Abruf liest nach den Workouts die Tagesaktivität
+  (`/Activity/TrendData`: Schritte, aktive Energie und Puls in
+  10-Minuten-Blöcken, beim ersten Mal 30 Tage zurück) und die Ressourcen
+  (`/Activity/Moments/Sync/Data`), abschaltbar in den Einstellungen. Ansicht:
+  Tag mit Kennzahlen und Tagesverlauf (Schritte, Energie, Puls, Ressourcen
+  untereinander, gemeinsamer Cursor, Workouts des Tages hinterlegt), Verlauf
+  über 7 Tage, 4 Wochen, 6 Monate und 1 Jahr mit Ziel, üblichem Bereich und
+  gleitendem Mittel, Wochentags-Vergleich, Tabelle, CSV-Export. Den Ruhepuls
+  rechnet die App selbst (niedrigstes Mittel dreier Blöcke eines Tages); das
+  Schrittziel gilt nur in der App. Code: core/Health.kt, HealthSync.kt,
+  app/HealthStore.kt, ui/HealthScreen.kt, ui/HealthCharts.kt; nur in Kotlin,
+  nicht in Python. Rohsätze liegen unverändert in files/health/. Der Abruf
+  ist am 2026-12-24 einmal an der Uhr gelaufen (Debug-Fassung auf dem
+  Testhandy): Tagesaktivität und Ressourcen kommen, der Aufbau stimmt mit
+  der Referenz überein. **Die Ansicht ist nur mit Tests und im Emulator mit
+  erfundenen Daten geprüft, am Handy nicht durchgesehen.** Einzelheiten,
+  Annahmen und die Befunde des ersten Abrufs: Notizen, Abschnitt 11.
+- Schlaf (2026-12-24, nachmittags; Arbeitsstand nach 0.3): gebaut nach dem
+  Mitschnitt. core/SleepSync.kt lässt die Uhr die Datei `mdsSlp.sbm` anlegen,
+  liest sie und löscht sie wieder (der dritte Schreibzugriff; Schalter
+  "Schlaf lesen" unter Einstellungen > "Auf die Uhr schreiben", von sich aus
+  an, nie im Prüfabruf); core/Sleep.kt liest die Datei. Die 9 Baro meldet je
+  Schlafabschnitt Dauer, Tiefschlaf, Güte und Puls, keine Schlafphasen; die
+  App fasst die Abschnitte zu Nächten zusammen (12 bis 12 Uhr, gezählt zum
+  Tag des Aufwachens). Ansicht: Karte der Nacht in der Tagesansicht, Schlaf
+  im Tagesverlauf hinterlegt, vier Messgrößen im Verlauf, Diagramm der
+  Schlafzeiten mit Mittel und Streuung, Tabelle der Nächte, CSV; das
+  Schlafziel gilt nur in der App. Bestand in files/health/sleep.sbm, im
+  Format der Uhr. Geprüft mit Tests (die Rahmen sind bytegleich mit denen der
+  Suunto-App im Mitschnitt, die mitgeschnittene Datei wird gleich gelesen wie
+  von einem unabhängigen Python-Leser) und im Emulator mit der Datei aus dem
+  Mitschnitt. **An der Uhr noch nicht gelaufen; keine Zahl ist mit der
+  Anzeige der Uhr oder der Suunto-App verglichen.** Einzelheiten und
+  Annahmen: Notizen 13.8.
+- Uhrzeit der Uhr (Fehlerbericht des Nutzers zu 0.3, 2026-12-24): 0.3 stellt
+  die Uhr nicht; nach leerem Akku blieb sie auf der alten Zeit. Behoben im
+  Arbeitsstand nach 0.3 (nächster Punkt).
+- Uhrzeit stellen und GPS-Hilfsdaten (2026-12-24, nachmittags; Arbeitsstand
+  nach 0.3): gebaut nach dem Mitschnitt, in core/WatchClock.kt, core/Gnss.kt,
+  app/GnssFile.kt, eingehängt in SyncRun (nach Workouts und Gesundheit, nie im
+  Prüfabruf), zwei Schalter unter Einstellungen > "Auf die Uhr schreiben",
+  beide von sich aus an. `Whiteboard.put` ist der einzige Weg, auf dem die App
+  schreibt. Geprüft mit `./gradlew :core:test` (91 Tests mit denen zum
+  Schlaf): Der Encoder erzeugt aus dem Mitschnitt bytegleich die
+  Schreibzugriffe der Suunto-App (lokale Vergleichswerte aus make_golden.py).
+  Das Stellen der Uhrzeit ist am 2026-12-24 einmal an der Uhr gelaufen
+  (Normalzeit, die Uhr ging 1 s nach): Sie nahm den Wert an und meldete ihn
+  zurück, ihr Versatz stimmte. Der Stand der GPS-Hilfsdaten wurde dabei
+  gelesen (aktuell). **Geschrieben hat PolkuSync die GPS-Hilfsdaten noch
+  nie**, und eine wirklich falsch gehende Uhr hat es noch nicht gestellt. Die
+  Einstellungsseite ist im Emulator angesehen (englisch). Die
+  Debug-Fassung mit diesem Stand ist auf dem Testhandy installiert. Die Uhr
+  wird nur gestellt, wenn die Zone des Handys Sommerzeit kennt (mitgeschnitten
+  ist die Normalzeit, die Sommerzeit hat der Nutzer freigegeben; danach liest
+  die App den Versatz der Uhr zur Kontrolle); GPS-Hilfsdaten nur bei Format 2
+  und einem Stand, der "N/A" oder älter als drei Tage ist (Annahme).
+  Einzelheiten: Notizen 13.7.
+- Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
+  eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
+  `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
+  Abruf mit PolkuSync muss sie die Uhr hergeben, sonst teilen sich beide Apps
+  eine Verbindung (Notizen 13.7). Der Nutzer hat ihr dafür am 2026-12-24 in
+  den Android-Einstellungen die Berechtigung "Geräte in der Nähe" genommen;
+  danach kam PolkuSync ohne neue Kopplung an die Uhr. Bekommt die Suunto-App
+  die Berechtigung zurück, gilt das Problem wieder.
+- Offen an der App: Schlaf an der Uhr lesen, prüfen, ob die Datei danach
+  wirklich gelöscht ist, und die Zahlen mit der Uhr vergleichen; die
+  GPS-Hilfsdaten an der Uhr schreiben (von selbst erst, wenn ihr Stand älter
+  als drei Tage ist); eine absichtlich verstellte Uhr stellen; die
+  Gesundheitsansicht am Handy durchsehen und die Zahlen
+  mit der Uhr vergleichen; Blöcke, die die Uhr mit falschem Datum gestempelt
+  hat (die Uhr hält rund 1150 Blöcke Tagesaktivität, mehr gibt sie auch der
+  Suunto-App nicht);
+  Uhrzeit in der Sommerzeit; ein langer Abruf im Akkubetrieb (bisher nur am Kabel und
   mit zwei Workouts); die übrige Oberfläche am Handy durchsehen (Export,
   Tour, Import, englische Texte); die Release-Fassung 0.3 ist nur auf
   Signatur und Kennung geprüft, nie gestartet, und das Update von 0.2 auf 0.3
@@ -157,6 +256,19 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Testdaten kommen per `run-as local.polkusync.export` nach files/captures.
 - Entscheidung des Nutzers (2026-12-23): Android-App direkt, kein HCI-Snoop-
   Mitschnitt der Suunto-App vorab.
+- Mitschnitt der Suunto-App (2026-12-24, mittags): Für Uhrzeit, Schlaf und
+  GPS-Hilfsdaten gibt es ihn jetzt doch: neu gekoppelt und ein voller Sync der
+  Suunto-App an der Testuhr, als HCI-Snoop vom Handy. Er liegt lokal in
+  captures/ (`btsnoop-suuntoapp-20261224-teil1.log`, `-teil2.log`, dazu die
+  daraus gewonnene Schlafdatei und die GPS-Hilfsdatei) und wird nie
+  veröffentlicht: Er enthält Kopplungsschlüssel, Benachrichtigungstexte und
+  Routen. Auswertung mit `uv run suunto snoop <teil1> <teil2>`
+  (src/suunto/snoop.py). Befunde: Notizen, Abschnitt 13. Kurz: Die Uhrzeit
+  steht zusammen mit der Zeitzone in einem PUT auf
+  `/Settings/General/TimeZoneInfo` (Aufbau bekannt, die Uhr nennt die
+  Feldnamen selbst); die GPS-Hilfsdatei kommt unverändert von einem
+  Suunto-Server und geht in 145 Stücken auf die Uhr; der Schlaf läuft über
+  eine Datei, die die Uhr anlegt und die App danach löscht.
 - Protokoll und alle Befunde: docs/protocol-notes.md (Abschnitt 8 = an dieser
   Uhr geprüft). Bei Widerspruch gilt Abschnitt 8 der Notizen vor der Referenz.
 
@@ -224,7 +336,13 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
 ## Regeln
 - Keine Cloud-Aufrufe, keine Suunto-Zugangsdaten im Projekt. Einzige
   Netzzugriffe der App: Kartenkacheln und die Ortsnamen von Start und Ziel
-  (beides vom Nutzer am 2026-12-23 so entschieden).
+  (beides vom Nutzer am 2026-12-23 so entschieden) und, vom Nutzer am
+  2026-12-24 erlaubt, das Laden der GPS-Hilfsdaten für die Uhr. Für diesen
+  dritten Zugriff gilt: nur die eine Datei, die die Uhr braucht, ohne Konto,
+  ohne Zugangsdaten und ohne irgendetwas über Nutzer, Uhr oder Workouts
+  mitzuschicken; nur dann, wenn die Uhr veraltete Daten meldet, und
+  abschaltbar. Der fest in die Suunto-App eingebaute Schlüssel der Referenz
+  wird nicht übernommen.
 - Kartenserver (Bedingungen am 2026-12-23 gelesen, vor jeder Änderung neu
   lesen): tile.openstreetmap.org
   (https://operations.osmfoundation.org/policies/tiles/: eigener User-Agent,
@@ -263,7 +381,36 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
 - Nur lesend auf die Uhr zugreifen, bis das Protokoll verstanden ist. Keine
   Writes auf unbekannte Pfade (Firmware/Settings-Risiko). Konkret: nur
   Handshake, GET (Lese-Verb), Fetch, Stream-Start/-Stop und Handle-Freigabe
-  auf /Logbook/...; kein PUT (Frame-Typ 0x0E).
+  auf /Logbook/...; kein PUT (Frame-Typ 0x0E). Seit 2026-12-24 dazu, weil die
+  Gesundheitsdaten sonst nicht zu holen sind: GET, Fetch und Freigabe auf
+  `/Activity/TrendData` und `/Activity/Moments/Sync/Data` sowie ein einmaliges
+  GET ohne Fetch auf `/Daily/Sleep/Timeline/Data` (der Fetch würde die Uhr
+  eine Datei anlegen lassen, also nie senden).
+- Der erste Schreibzugriff wird das Stellen der Uhrzeit (Wunsch des Nutzers,
+  2026-12-24). Gesendet wird er erst, wenn Pfad und Inhalt aus einem
+  Mitschnitt der Suunto-App an dieser Uhr bekannt sind; nie einen
+  Schreibzugriff raten oder von einem anderen Modell übernehmen.
+- Der zweite erlaubte Schreibzugriff sind die GPS-Hilfsdaten (Nutzer,
+  2026-12-24). Für ihn gilt dasselbe: nur die Pfade und der Aufbau, die der
+  Mitschnitt der Suunto-App an dieser Uhr zeigt, und nur die Datei, die auch
+  die Suunto-App schreibt, unverändert.
+- Der dritte erlaubte Schreibzugriff gehört zum Lesen des Schlafs (Nutzer,
+  2026-12-24: "ja"): der Fetch auf `/Daily/Sleep/Timeline/Data`, der die Uhr
+  die Datei `mdsSlp.sbm` anlegen lässt, das Lesen über
+  `/Dev/FileSystem/Stream` und das PUT auf `/Dev/FileSystem/FileDelete` für
+  genau diese Datei. Nur in der Form des Mitschnitts (Notizen 13.6); kein
+  anderer Dateiname, kein anderer Pfad unter `/Dev/FileSystem`. Die frühere
+  Regel "den Fetch nie senden" ist damit aufgehoben.
+- Sommerzeit (Nutzer, 2026-12-24: "ja"): Die Uhr darf auch in der Sommerzeit
+  gestellt werden, obwohl nur der Winter mitgeschnitten ist. Der Wert folgt
+  dann den Feldnamen der Uhr (`dstActive` wahr, sonst gleich); die App prüft
+  danach, mit welchem Versatz die Uhr rechnet. Zonen ohne Sommerzeit bleiben
+  gesperrt: Dort wäre schon der Aufbau geraten.
+- Jeder weitere Schreibzugriff braucht eine eigene Zusage des Nutzers.
+- Neue Protokollerkenntnisse gehen auch an das Referenzprojekt (Nutzer,
+  2026-12-24): als Issue bei jarnose/harbour-suuntosync, auf Englisch, mit
+  Verweis auf unsere Notizen. Ohne persönliche Angaben und ohne Rohdaten;
+  den Text sieht der Nutzer, bevor er unter seinem Konto veröffentlicht wird.
 - Annahmen in docs/protocol-notes.md klar als Annahme markieren.
 - MIT-Lizenz des Referenzprojekts beachten, wenn Code übernommen wird.
 

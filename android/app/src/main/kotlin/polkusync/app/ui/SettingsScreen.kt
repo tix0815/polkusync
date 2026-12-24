@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import polkusync.app.App
@@ -72,6 +74,14 @@ fun SettingsScreen(
     val placeServer by app.settings.placeServer.collectAsState()
     val placeStatus by app.names.status.collectAsState()
     var serverText by remember(placeServer) { mutableStateOf(placeServer) }
+    val health by app.settings.health.collectAsState()
+    val setClock by app.settings.setClock.collectAsState()
+    val gnss by app.settings.gnss.collectAsState()
+    val sleep by app.settings.sleep.collectAsState()
+    val sleepGoal by app.settings.sleepGoal.collectAsState()
+    var sleepGoalText by remember(sleepGoal) { mutableStateOf(hoursText(sleepGoal)) }
+    val stepGoal by app.settings.stepGoal.collectAsState()
+    var goalText by remember(stepGoal) { mutableStateOf(stepGoal.toString()) }
     LaunchedEffect(generation / 20) { cacheBytes = app.tiles.sizeBytes() }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -88,7 +98,7 @@ fun SettingsScreen(
                             sync.running -> sync.status
                             sync.error != null -> tr("Letzter Abruf nicht fertig geworden: ${sync.error}", "Last sync not finished: ${sync.error}")
                             sync.result != null -> tr("Letzter Abruf: ${sync.result}", "Last sync: ${sync.result}")
-                            else -> tr("Holt alle Workouts, die auf der Uhr liegen und hier noch fehlen. Die Uhr wird dabei nur gelesen.", "Fetches every workout that is on the watch and still missing here. The watch is only read.")
+                            else -> tr("Holt alle Workouts, die auf der Uhr liegen und hier noch fehlen. Workouts, Tagesaktivität und Ressourcen werden nur gelesen; was die App auf die Uhr schreibt, steht unten.", "Fetches every workout that is on the watch and still missing here. Workouts, daily activity and resources are only read; what the app writes to the watch is listed below.")
                         },
                     )
                     Spacer(Modifier.height(12.dp))
@@ -107,6 +117,80 @@ fun SettingsScreen(
                     OutlinedButton(onClick = onVerify, enabled = !sync.running) { Text(tr("Prüfabruf", "Verify")) }
                     Spacer(Modifier.height(8.dp))
                     Small(tr("Liest alle Workouts noch einmal von der Uhr und vergleicht sie Byte für Byte mit den gespeicherten Rohdaten. Dauert so lange wie ein erster Abruf; gespeichert oder überschrieben wird nichts, die Uhr wird nur gelesen.", "Reads every workout from the watch once more and compares it byte by byte with the stored raw data. Takes as long as a first sync; nothing is saved or overwritten, the watch is only read."))
+                }
+
+                Section(tr("Auf die Uhr schreiben", "Writing to the watch")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Uhrzeit stellen", "Set the time"), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                tr("Stellt bei jedem Abruf Uhrzeit und Zeitzone der Uhr nach dem Handy, wie es die Suunto-App tut. Nötig zum Beispiel nach leerem Akku.", "On every sync, sets the watch's time and time zone from the phone, as the Suunto app does. Needed after an empty battery, for example."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = setClock, onCheckedChange = { app.settings.setSetClock(it) })
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("GPS-Hilfsdaten erneuern", "Renew GPS assistance data"), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                tr("Bringt der Uhr die Bahnvorhersagen der Satelliten, damit sie draußen schneller einen GPS-Fix bekommt (in der Suunto-App „Optimizing GPS performance“). Dafür lädt die App eine Datei von einem Server von Suunto (devices.suunto-operations.com), ohne Konto und ohne Angaben zu dir oder der Uhr, und schreibt sie unverändert auf die Uhr. Nur wenn die Daten der Uhr älter als 3 Tage sind.", "Brings the watch the satellites' predicted orbits so that it gets a GPS fix faster outdoors (“Optimizing GPS performance” in the Suunto app). For this the app downloads a file from a Suunto server (devices.suunto-operations.com), without an account and without any details about you or the watch, and writes it to the watch unchanged. Only when the watch's data is more than 3 days old."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = gnss, onCheckedChange = { app.settings.setGnss(it) })
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Schlaf lesen", "Read sleep"), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                tr("Die Uhr gibt den Schlaf nur über eine Datei heraus, die sie auf Anfrage anlegt. Die App liest diese Datei und löscht sie danach auf der Uhr wieder, wie es die Suunto-App tut. Dauert bei jedem Abruf einige Sekunden länger. Gilt nur, wenn unten „Gesundheitsdaten abrufen“ eingeschaltet ist.", "The watch hands out sleep only through a file it creates on request. The app reads this file and deletes it on the watch afterwards, as the Suunto app does. Makes every sync a few seconds longer. Only applies while “Fetch health data” below is switched on."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = sleep, onCheckedChange = { app.settings.setSleep(it) })
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Small(tr("Das sind die drei einzigen Schreibzugriffe der App auf die Uhr. Alle senden genau das, was die Suunto-App an einer Suunto 9 Baro sendet. Vorher prüft die App, ob die Uhr dieselben Angaben macht wie die Testuhr, und schreibt sonst nicht. Die Uhrzeit wird nur in Zeitzonen mit Sommerzeit gestellt. Mitgeschnitten ist der Fall während der Normalzeit; in der Sommerzeit schreibt die App denselben Aufbau mit gesetztem Sommerzeit-Feld und prüft danach, ob die Uhr mit demselben Versatz rechnet wie das Handy. In einer Zone ohne Sommerzeit stellt sie nicht und sagt es im Ergebnis des Abrufs.", "These are the app's only three writes to the watch. All of them send exactly what the Suunto app sends to a Suunto 9 Baro. Before writing, the app checks that the watch reports the same things as the test watch, and does not write otherwise. The time is only set in time zones with daylight saving time. The captured case is standard time; during summer time the app writes the same layout with the daylight-saving field set and then checks that the watch uses the same offset as the phone. In a zone without daylight saving time it does not set the time and says so in the sync result."))
+                }
+
+                Section(tr("Gesundheit", "Health")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Gesundheitsdaten abrufen", "Fetch health data"), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                tr("Liest bei jedem Abruf nach den Workouts auch Schritte, aktive Energie und Puls in 10-Minuten-Blöcken und, falls die Uhr sie herausgibt, die Ressourcen. Der erste Abruf reicht 30 Tage zurück und dauert entsprechend länger.", "On every sync, after the workouts, also reads steps, active energy and heart rate in ten-minute blocks and, if the watch hands them out, the resources. The first sync goes back 30 days and takes correspondingly longer."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = health, onCheckedChange = { app.settings.setHealth(it) })
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = goalText, onValueChange = { text -> goalText = text.filter { it.isDigit() }.take(6) }, singleLine = true,
+                        label = { Text(tr("Tagesziel Schritte", "Daily step goal")) }, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    TextButton(
+                        enabled = goalText.toIntOrNull()?.let { it in 1_000..100_000 && it != stepGoal } == true,
+                        onClick = { goalText.toIntOrNull()?.let { app.settings.setStepGoal(it) } },
+                    ) { Text(tr("Übernehmen", "Apply")) }
+                    OutlinedTextField(
+                        value = sleepGoalText, onValueChange = { text -> sleepGoalText = text.filter { it.isDigit() || it == ':' }.take(5) }, singleLine = true,
+                        label = { Text(tr("Schlafziel je Nacht (Stunden:Minuten)", "Sleep goal per night (hours:minutes)")) }, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    )
+                    TextButton(
+                        enabled = minutesOf(sleepGoalText)?.let { it in 240..720 && it != sleepGoal } == true,
+                        onClick = { minutesOf(sleepGoalText)?.let { app.settings.setSleepGoal(it) } },
+                    ) { Text(tr("Übernehmen", "Apply")) }
+                    Small(tr("Tagesaktivität und Ressourcen werden nur gelesen. Für den Puls rund um die Uhr und für Puls und Güte im Schlaf muss an der Uhr „Tages-HF“ eingeschaltet sein. Schrittziel und Schlafziel (4 bis 12 Stunden) gelten nur in dieser App; die Ziele der Uhr liest die App nicht. Das Lesen des Schlafs steht oben unter „Auf die Uhr schreiben“.", "Daily activity and resources are only read. For round-the-clock heart rate and for heart rate and quality during sleep, “Daily HR” must be switched on at the watch. Step goal and sleep goal (4 to 12 hours) apply in this app only; the app does not read the watch's own goals. Reading sleep is found above under “Writing to the watch”."))
                 }
 
                 Section("Import") {
@@ -139,7 +223,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Small(tr("Überlagerungen (Wander-, Rad- und Mountainbike-Routen), den Detailgrad und was auf der Karte eingezeichnet wird, stellst du über das Ebenen-Symbol auf jeder Karte ein.", "Overlays (hiking, cycling and mountain bike routes), the level of detail and what is drawn on the map are set with the layers button on every map."))
                     Spacer(Modifier.height(8.dp))
-                    Small(tr("Kartenkacheln und, wenn eingeschaltet, Ortsnamen sind die einzigen Netzzugriffe der App. Der Betreiber der Kacheln sieht dabei, welche Kartenausschnitte geladen werden, also ungefähr, wo deine Touren liegen. Geladene Kacheln bleiben auf dem Gerät und werden nicht erneut geholt.", "Map tiles and, if switched on, place names are the app's only network access. The tile operator sees which map sections are loaded, so roughly where your tours are. Loaded tiles stay on the device and are not fetched again."))
+                    Small(tr("Kartenkacheln und, wenn eingeschaltet, Ortsnamen und die GPS-Hilfsdaten für die Uhr sind die einzigen Netzzugriffe der App. Der Betreiber der Kacheln sieht dabei, welche Kartenausschnitte geladen werden, also ungefähr, wo deine Touren liegen. Geladene Kacheln bleiben auf dem Gerät und werden nicht erneut geholt.", "Map tiles and, if switched on, place names and the GPS assistance data for the watch are the app's only network access. The tile operator sees which map sections are loaded, so roughly where your tours are. Loaded tiles stay on the device and are not fetched again."))
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -248,4 +332,16 @@ private fun Body(text: String) {
 @Composable
 private fun Small(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Minuten als „8:00“. */
+private fun hoursText(minutes: Int): String = "${minutes / 60}:${"%02d".format(minutes % 60)}"
+
+/** „8“, „7:30“ -> Minuten; null, wenn es keine Dauer ist. */
+private fun minutesOf(text: String): Int? {
+    val parts = text.trim().split(":")
+    val hours = parts.getOrNull(0)?.toIntOrNull() ?: return null
+    val minutes = if (parts.size > 1) parts[1].toIntOrNull() ?: return null else 0
+    if (parts.size > 2 || minutes !in 0..59) return null
+    return hours * 60 + minutes
 }

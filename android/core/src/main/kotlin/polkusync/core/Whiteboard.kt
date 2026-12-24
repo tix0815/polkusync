@@ -9,8 +9,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 /*
  * Whiteboard/MDS: Request/Response über BLE. Übertragen aus src/suunto/whiteboard.py.
  *
- * Nur lesend: gesendet werden Handshake, GET (Lese-Verb), Fetch, Stream-Start/-Stop
- * und Handle-Freigabe. Kein PUT (0x0E), keine Schreib-Registrierung.
+ * Fast nur lesend: gesendet werden Handshake, GET (Lese-Verb), Fetch, Stream-Start/-Stop
+ * und Handle-Freigabe. Gelesen wird das Logbuch (/Logbook/...) und, für die Gesundheitsdaten,
+ * je eine Reihe unter /Activity/... (HealthSync.kt).
+ *
+ * Geschrieben (PUT, 0x0E) wird nur an drei Stellen, jede so, wie die Original-App es an
+ * einer Suunto 9 Baro tut (Mitschnitt, docs/protocol-notes.md Abschnitt 13): Uhrzeit und
+ * Zeitzone (WatchClock.kt), die GPS-Hilfsdaten (Gnss.kt) und das Löschen der Schlafdatei, die
+ * die Uhr für das Lesen des Schlafs anlegt (SleepSync.kt). Eine Anmeldung mit Verb 3 gibt es
+ * nur dort, für die beiden Pfade /Dev/FileSystem/Stream und /Dev/FileSystem/FileDelete.
  */
 
 const val WHITEBOARD_SERVICE = "61353090-8231-49cc-b57a-886370740041"
@@ -91,16 +98,53 @@ class Whiteboard(private val transport: Transport, private val note: (String) ->
         }
     }
 
+    /** GET (Lese-Verb) ohne Prüfung: die Antwort der Uhr, wie sie kommt. Status 200 heißt, sie hält jetzt einen Handle. */
+    suspend fun register(path: String): Frame {
+        val raw = path.toByteArray(Charsets.US_ASCII)
+        return request(FrameType.GET, byteArrayOf(0x01, 0x80.toByte(), 0x00, raw.size.toByte()) + raw)
+    }
+
     /** Registriert einen Pfad lesend und liefert den 6-Byte-Handle. */
     suspend fun get(path: String): ByteArray {
-        val raw = path.toByteArray(Charsets.US_ASCII)
-        val frame = request(FrameType.GET, byteArrayOf(0x01, 0x80.toByte(), 0x00, raw.size.toByte()) + raw)
+        val frame = register(path)
         if (frame.status != 200) {
             throw WhiteboardException(tr("GET $path: Status ${frame.status} (${frame.body.hex()})", "GET $path: status ${frame.status} (${frame.body.hex()})"))
         }
         val handle = frame.body.copyOfRange(0, 6)
         note(tr("GET $path -> Handle ${handle.hex()}", "GET $path -> handle ${handle.hex()}"))
         return handle
+    }
+
+    /** Für Abläufe außerhalb dieser Klasse: eine Zeile in den Mitschnitt. */
+    fun remark(text: String) = note(text)
+
+    /**
+     * Fetch mit einem Zeitstempel als Cursor: ein Parameter vom Typ 0x0008 (64 Bit).
+     * Ob Sekunden oder Millisekunden gemeint sind, legt die Ressource fest.
+     */
+    suspend fun fetchSince(handle: ByteArray, cursor: Long): Frame =
+        request(FrameType.FETCH, handle + byteArrayOf(0x01, 0x08, 0x00) + le64(cursor))
+
+    /** Fetch ohne Parameter: der Wert einer Ressource, wie die Uhr ihn gerade hat. */
+    suspend fun fetch(handle: ByteArray): Frame = request(FrameType.FETCH, handle + byteArrayOf(0x00))
+
+    /**
+     * PUT: ein Schreibzugriff auf die Uhr. [parameters] ist alles nach dem Handle: die Anzahl,
+     * dann je Parameter Typcode und Wert; ohne Parameter ein einzelnes Nullbyte.
+     *
+     * Nur für Pfad und Inhalt, die aus einem Mitschnitt der Original-App an dieser Uhr bekannt
+     * sind (WatchClock.kt, Gnss.kt, SleepSync.kt). Die Antwort trägt den Status; geprüft wird er vom Aufrufer.
+     */
+    suspend fun put(handle: ByteArray, parameters: ByteArray): Frame = request(FrameType.PUT, handle + parameters)
+
+    /** Gibt einen Handle frei. Läuft auch nach einem Abbruch noch, damit auf der Uhr nichts belegt bleibt. */
+    suspend fun release(handle: ByteArray) = withContext(NonCancellable) {
+        try {
+            val reply = request(FrameType.RELEASE, handle)
+            if (reply.status != 200) note(tr("Freigabe ${handle.hex()}: Status ${reply.status}", "Release ${handle.hex()}: status ${reply.status}"))
+        } catch (error: Exception) { // Verbindung weg o. ä.; die Ursache steht schon im Protokoll
+            note(tr("Freigabe ${handle.hex()} unbeantwortet: ${error.message}", "Release ${handle.hex()} unanswered: ${error.message}"))
+        }
     }
 
     /**

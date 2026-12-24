@@ -20,6 +20,8 @@ class App : Application() {
         private set
     lateinit var names: NameStore
         private set
+    lateinit var health: HealthStore
+        private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -33,7 +35,9 @@ class App : Application() {
         tiles = TileStore(this)
         importer = Importer(this, library)
         names = NameStore(this, settings, library)
+        health = HealthStore(this)
         scope.launch { library.refresh() }
+        scope.launch { health.current() }
         // Neue Aufzeichnungen oder ein umgelegter Schalter: fehlende Ortsnamen nachschlagen.
         scope.launch { library.summaries.collect { names.wake() } }
         scope.launch { settings.placeLookup.collect { names.wake() } }

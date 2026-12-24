@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import polkusync.core.HealthMetric
 import polkusync.core.Metric
 import polkusync.core.SportGroup
 
@@ -69,6 +70,17 @@ class Viz(
         Metric.CADENCE -> series[6]
         Metric.HEART_RATE -> series[7]
         else -> textSecondary // technische Größen: neutral
+    }
+
+    /** Gesundheitswerte: Puls in derselben Farbe wie im Workout, die übrigen in fester Zuordnung. */
+    fun color(metric: HealthMetric): Color = when (metric) {
+        HealthMetric.STEPS -> series[0]
+        HealthMetric.ENERGY -> series[1]
+        HealthMetric.RESOURCES -> series[2]
+        HealthMetric.RESTING_HR, HealthMetric.HR_AVG, HealthMetric.SLEEP_HR -> series[7]
+        HealthMetric.SLEEP -> series[6]
+        HealthMetric.DEEP_SLEEP -> series[5]
+        HealthMetric.SLEEP_QUALITY -> series[3]
     }
 
     /** Farbe für die n-te von mehreren gleichartigen Reihen, in fester Reihenfolge. */
