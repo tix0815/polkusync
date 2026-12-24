@@ -196,6 +196,18 @@ class Settings(context: Context) {
     }
 
     /**
+     * Die Tempo-Kurve bereinigt zeichnen (core/SpeedCurve.kt): Stand gehört nicht zur Linie, steile
+     * Flanken werden begrenzt. Betrifft nur die Linie im Diagramm, keine Zahl und keinen Export.
+     */
+    private val _speedSmooth = MutableStateFlow(prefs.getBoolean("speedSmooth", true))
+    val speedSmooth: StateFlow<Boolean> = _speedSmooth
+
+    fun setSpeedSmooth(on: Boolean) {
+        prefs.edit().putBoolean("speedSmooth", on).apply()
+        _speedSmooth.value = on
+    }
+
+    /**
      * Beim Abruf veraltete GPS-Hilfsdaten der Uhr erneuern: eine Datei von einem Server von Suunto
      * laden und unverändert auf die Uhr schreiben. Der zweite Schreibzugriff und der dritte
      * Netzzugriff der App.

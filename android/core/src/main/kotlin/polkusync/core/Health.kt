@@ -32,8 +32,13 @@ private const val JOULES_PER_KCAL = 4184.0
  *   0..3   float32  Energie in Joule
  *   4..5   uint16   Schritte
  *   8..15  uint64   Zeitstempel, Unix-Millisekunden, nicht genau auf der 10-Minuten-Marke
- *   17     uint8    Puls in Schlägen je Minute, 0 = kein Wert
+ *   16     uint8    1 = in diesem Block wurde der Puls gemessen, 0 = nicht
+ *   17     uint8    Puls in Schlägen je Minute; gilt nur mit Byte 16 = 1
  *   Rest            ungedeutet; bleibt in [raw] erhalten
+ *
+ * Ohne Messung (Uhr nicht am Arm, Tages-HF aus) steht in Byte 17 kein Puls, sondern ein
+ * stehengebliebener Wert: an der Testuhr in jedem geprüften Fall derselbe wie zehn Blöcke davor
+ * (docs/protocol-notes.md, Abschnitt 11). Solche Werte sehen aus wie ein Puls und sind keiner.
  */
 class ActivityRecord(val raw: ByteArray) {
     init {
@@ -52,8 +57,11 @@ class ActivityRecord(val raw: ByteArray) {
 
     val energyKcal: Double get() = energyJoule / JOULES_PER_KCAL
 
+    /** Hat die Uhr in diesem Block den Puls gemessen? Sonst ist Byte 17 ein Rest und kein Messwert. */
+    val heartRateMeasured: Boolean get() = u8(raw, 16) != 0
+
     /** Schläge je Minute; 0, wenn die Uhr keinen Puls gemessen hat. */
-    val heartRate: Int get() = u8(raw, 17)
+    val heartRate: Int get() = if (heartRateMeasured) u8(raw, 17) else 0
 }
 
 /** Sätze einer Antwort und ob dahinter noch ein echter Satz stand, der nicht mehr gelesen wurde. */

@@ -189,6 +189,12 @@ freigeben (nicht, wenn er gleich dem neuen ist). **[Ref-belegt]** an Race.
   nicht voll; das Risiko ist umgekehrt, dass ein Workout weg ist, bevor es
   geholt wurde. Wie viele Workouts passen und ob die Uhr synchronisierte
   zuerst löscht, ist unbekannt.
+- An der Testuhr beobachtet (2026-12-24): Nach einer neuen Aufzeichnung
+  nannte `/Logbook/Entries` nur noch diese eine; die beiden älteren, die am
+  selben Vormittag noch in der Liste standen, fehlten. Beide waren geholt,
+  und die Suunto-App hatte am selben Tag synchronisiert. **[ANNAHME]** Die
+  Uhr streicht synchronisierte Einträge aus der Liste, sobald ein neuer
+  dazukommt; ob sie auch nie geholte streicht, zeigt das nicht.
 
 ## 6. Nutzdatenformat
 
@@ -535,6 +541,19 @@ der App und ist für andere Apps nicht erreichbar. Ältere Workouts kommen
 deshalb als FIT-Dateien in die eigene App (Import), nicht aus dem Speicher
 der Suunto-App.
 
+Am 2026-12-24 noch einmal nachgesehen, mit Blick auf einen Umzug der ganzen
+Historie: unverändert (jetzt drei Cache-Dateien, `files/` leer). Die Ordner
+`files/smlzip` und `files/stt-dump`, die ältere Forenbeiträge nennen, gibt es
+bei dieser Fassung nicht; die App erlaubt kein Backup über adb. Für die
+ganze Historie bleibt damit der Konto-Export der Suunto-App: laut
+Nutzerberichten im Suunto-Forum ein Menüpunkt in den Kontoeinstellungen, der
+einen Link auf ein ZIP mit FIT-, GPX- und JSON-Dateien schickt (Link sieben
+Tage gültig, neue Anfrage erst nach 30 Tagen). Suunto selbst nennt in seinem
+Hinweis zum EU Data Act nur die Formate und die Wege "Suunto App, Sports
+Tracker oder Kundendienst". **Der Aufbau des Archivs ist nirgends belegt**
+(ein Drittanbieter nennt einen Ordner `workouts/` mit FIT-Dateien und
+JSON-Dateien für Schlaf); geprüft wird er an einem echten Archiv.
+
 ### Version 0.2 der App (2026-12-23): Ansicht, Import, Hintergrund
 
 Neu in `android/core`: ein neutrales Anzeige-Modell (`Session`) aus Uhr-Daten
@@ -838,16 +857,26 @@ Mitschnitt und Rohsätze liegen lokal in captures/ (`android-sync-…`,
 - Zeitstempel liegen 0 bis 1,6 s hinter dem 10-Minuten-Raster. Der jüngste
   Satz war beim Abruf 14 Minuten alt. **[ANNAHME]** Das passt zu "Zeitstempel =
   Blockbeginn, geliefert werden nur fertige Blöcke"; belegt ist es nicht.
-- Byte 16 ist an dieser Uhr nicht fest `0x01`, sondern 0 oder 1: 1 fast nur
-  in Blöcken mit Schritten, 0 in Ruhe und im Schlaf. **[ANNAHME]** Ein
-  Merker für Bewegung. Die App wertet ihn nicht aus.
+- Byte 16 ist an dieser Uhr nicht fest `0x01`, sondern 0 oder 1. Die erste
+  Deutung ("Merker für Bewegung") war falsch: 1 steht auch in ganzen Nächten
+  ohne einen Schritt. **[ANNAHME]** Byte 16 sagt, ob die Uhr in diesem Block
+  den Puls gemessen hat. Beleg aus dem Bestand der Testuhr (rund 1150
+  Blöcke): In jedem Block mit Byte 16 = 0, der einen Vorgänger zehn Blöcke
+  davor hat (mehrere hundert), steht in Byte 17 genau der Wert dieses
+  Vorgängers, auch die 0; mit Byte 16 = 1 trifft das nur zufällig zu (wenige
+  Prozent). Ohne Messung läuft also ein Ringspeicher von zehn Werten weiter
+  im Kreis. Fast alle Schritte liegen in Blöcken mit Byte 16 = 1. Die App
+  wertet Byte 17 deshalb nur mit Byte 16 = 1 als Puls
+  (`ActivityRecord.heartRate`); der Rohsatz bleibt unverändert gespeichert.
 - Energie steht nur in Blöcken mit Schritten und beträgt dort im Median rund
   170 J je Schritt; Blöcke mit wenigen Schritten haben 0. Sie ist also aus
   den Schritten gerechnet, nicht aus dem Puls. Byte 6–7 immer 0. Byte 18–39
   wiederholen sich in zehn festen Mustern über alle Antworten (je Platz in
   der Antwort eines): kein Inhalt, vermutlich Speicherreste.
-- Liegt die Uhr nicht am Arm, liefert sie trotzdem Pulswerte (über einen
-  ganzen Tag fast konstant). Die App kann das nicht erkennen.
+- Liegt die Uhr nicht am Arm, stehen in Byte 17 trotzdem Werte: dieselben
+  zehn in fester Folge, tagelang. Das sind keine Messungen (Byte 16 = 0,
+  siehe oben); die App zeigt sie seit dem 2026-12-24 nicht mehr als Puls.
+  Davor gingen sie in Tagesverlauf, Mittel und Ruhepuls ein.
 - **Ressourcen kommen an dieser 9 Baro**, anders als an der der Referenz.
   Drei Abrufe; Status 100 = es folgt mehr, 200 = fertig (die Annahme oben
   stimmt also). Aufbau einer Antwort: Handle und Status, 10 Byte, dann bei
@@ -1204,7 +1233,7 @@ Ein Abruf ohne neue Workouts, 4,4 s vom Verbinden bis zum Ende:
 - Noch nicht geprüft: das Stellen einer Uhr, die wirklich falsch geht, die
   Sommerzeit, und eine Zone ohne Sommerzeit (dort schreibt die App nicht).
 
-### 13.8 Die Schlafdatei der 9 Baro und was PolkuSync damit macht (2026-12-24) – gebaut, an der Uhr noch nicht gelaufen
+### 13.8 Die Schlafdatei der 9 Baro und was PolkuSync damit macht (2026-12-24) – einmal an der Uhr gelaufen
 
 **Aufbau.** `SBEM0102`, danach Chunks `[id:u8][Länge:u8][Wert]` wie im Workout,
 aber ohne Descriptor-Tabelle: Die ids stehen fest. Die Referenz hat sie an
@@ -1257,13 +1286,19 @@ Anmeldungen mit Verb 3, alle 94 Leseanfragen und das PUT sind bytegleich.
   auch wenn das Lesen scheitert oder der Abruf abgebrochen wird. Kennt die Uhr
   den Pfad nicht oder antwortet sie nicht mit 201, wird nichts gelesen und
   nichts gelöscht.
-- **Offen:** ob das PUT ohne die Typ-Abfragen wirkt. Für die Uhrzeit tut es
+- Ob das PUT ohne die Typ-Abfragen wirkt, war offen: Für die Uhrzeit tut es
   das (13.7); die Referenz berichtet aber von Schreibzugriffen auf
   `/Dev/FileSystem/Stream`, die ohne sie mit 200 beantwortet wurden und nichts
   bewirkten. Deshalb sendet die App beim ersten gelungenen Abruf nach dem
   Löschen einmal dieselbe Leseanfrage wie zuvor (Offset 0) und hält den Status
   fest: 100 oder 200 hieße, die Datei ist noch da. Das ist die einzige
   Anfrage, die die Suunto-App so nicht sendet; sie liest nur.
+- **Erster Lauf an der Testuhr (2026-12-24, nachmittags) – beobachtet.** Die
+  Uhr bestätigte das Anlegen nach rund 4 s mit 201; die Datei kam in 94
+  Stücken in rund 20 s und ist bytegleich mit der, die die Suunto-App am
+  selben Tag gelesen hat. Das PUT auf `/Dev/FileSystem/FileDelete` wurde mit
+  200 beantwortet, die Leseanfrage danach mit 404: **Das Löschen wirkt ohne
+  die Typ-Abfragen.** Kein Rahmen ging verloren.
 - Im Ablauf steht der Schlaf nach Tagesaktivität und Ressourcen und vor
   Uhrzeit und GPS-Hilfsdaten; nie im Prüfabruf; abschaltbar.
 

@@ -60,6 +60,8 @@ fun SettingsScreen(
     onSync: () -> Unit,
     /** Prüfabruf: alles noch einmal lesen und vergleichen. */
     onVerify: () -> Unit,
+    /** Nur die GPS-Hilfsdaten erneuern, auch bei aktuellem Stand der Uhr. */
+    onGnss: () -> Unit,
     onShowSync: () -> Unit,
     onImport: () -> Unit,
 ) {
@@ -136,13 +138,17 @@ fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text(tr("GPS-Hilfsdaten erneuern", "Renew GPS assistance data"), style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                tr("Bringt der Uhr die Bahnvorhersagen der Satelliten, damit sie draußen schneller einen GPS-Fix bekommt (in der Suunto-App „Optimizing GPS performance“). Dafür lädt die App eine Datei von einem Server von Suunto (devices.suunto-operations.com), ohne Konto und ohne Angaben zu dir oder der Uhr, und schreibt sie unverändert auf die Uhr. Nur wenn die Daten der Uhr älter als 3 Tage sind.", "Brings the watch the satellites' predicted orbits so that it gets a GPS fix faster outdoors (“Optimizing GPS performance” in the Suunto app). For this the app downloads a file from a Suunto server (devices.suunto-operations.com), without an account and without any details about you or the watch, and writes it to the watch unchanged. Only when the watch's data is more than 3 days old."),
+                                tr("Bringt der Uhr die Bahnvorhersagen der Satelliten, damit sie draußen schneller einen GPS-Fix bekommt (in der Suunto-App „Optimizing GPS performance“). Dafür lädt die App eine Datei von einem Server von Suunto (devices.suunto-operations.com), ohne Konto und ohne Angaben zu dir oder der Uhr, und schreibt sie unverändert auf die Uhr. Bei jedem Abruf, aber nur wenn die Daten der Uhr älter als 3 Tage sind.", "Brings the watch the satellites' predicted orbits so that it gets a GPS fix faster outdoors (“Optimizing GPS performance” in the Suunto app). For this the app downloads a file from a Suunto server (devices.suunto-operations.com), without an account and without any details about you or the watch, and writes it to the watch unchanged. On every sync, but only when the watch's data is more than 3 days old."),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Spacer(Modifier.width(12.dp))
                         Switch(checked = gnss, onCheckedChange = { app.settings.setGnss(it) })
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onGnss, enabled = !sync.running) { Text(tr("Jetzt erneuern", "Renew now")) }
+                    Spacer(Modifier.height(8.dp))
+                    Small(tr("Lädt die Datei und schreibt sie sofort auf die Uhr, auch wenn deren Daten noch keine 3 Tage alt sind, zum Beispiel vor einer Tour. Die Uhr muss dafür in der Nähe sein; sonst wird dabei nichts gelesen und nichts geschrieben. Gilt unabhängig vom Schalter.", "Downloads the file and writes it to the watch right away, even if the watch's data is less than 3 days old, for example before a trip. The watch has to be nearby; nothing else is read or written. Works regardless of the switch."))
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

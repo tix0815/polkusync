@@ -40,6 +40,9 @@ import polkusync.core.tr
 import polkusync.core.Metric
 import polkusync.core.RangeStats
 import polkusync.core.Session
+import polkusync.core.limitSlope
+import polkusync.core.speedReference
+import polkusync.core.standstills
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -69,14 +72,30 @@ class PlotData(val x: FloatArray, val y: FloatArray, val gap: BooleanArray)
 /** Länger als so viele Sekunden ohne Messwert: die Linie wird unterbrochen statt durchgezogen. */
 private const val GAP_SECONDS = 30
 
-fun plotData(session: Session, metric: Metric, axis: Axis): PlotData {
+/**
+ * So viel Breite bekommt eine Flanke über die ganze Höhe mindestens, wenn das Tempo bereinigt
+ * gezeichnet wird: Die Steigungsgrenze gilt im Bild, nicht in Sekunden oder Metern.
+ */
+private val FLANK_WIDTH = 6.dp
+
+/**
+ * [withoutStandstill]: Werte von genau 0 fallen weg (Tempo im Stand, core/SpeedCurve.kt). Über
+ * der Zeit ist die Linie dort unterbrochen, über der Strecke läuft sie durch: Der Stand hat dort
+ * keine Ausdehnung.
+ */
+fun plotData(session: Session, metric: Metric, axis: Axis, withoutStandstill: Boolean = false): PlotData {
     val series = session.channels[metric] ?: return PlotData(FloatArray(0), FloatArray(0), BooleanArray(0))
     val xs = ArrayList<Float>(series.size)
     val ys = ArrayList<Float>(series.size)
     val gaps = ArrayList<Boolean>(series.size)
     var lastTime = Long.MIN_VALUE
+    var stood = false
     for (i in 0 until series.size) {
         val time = series.times[i]
+        if (withoutStandstill && series.values[i] == 0.0) {
+            stood = true
+            continue
+        }
         val x = when (axis) {
             Axis.TIME -> (time - session.startMs) / 1000f
             // Über der Strecke haben Pausen keine Ausdehnung; Werte daraus fallen weg.
@@ -84,10 +103,35 @@ fun plotData(session: Session, metric: Metric, axis: Axis): PlotData {
         }
         xs.add(x)
         ys.add(series.values[i].toFloat())
-        gaps.add(lastTime == Long.MIN_VALUE || time - lastTime > GAP_SECONDS * 1000L)
+        gaps.add(lastTime == Long.MIN_VALUE || time - lastTime > GAP_SECONDS * 1000L || (stood && axis == Axis.TIME))
         lastTime = time
+        stood = false
     }
     return PlotData(xs.toFloatArray(), ys.toFloatArray(), gaps.toBooleanArray())
+}
+
+/** Die Linie mit begrenzter Steigung; bleibt die Grenze gleich (Verschieben ohne Zoomen), wird nicht neu gerechnet. */
+private class SlopeLimited(private val data: PlotData) {
+    private var limit = Float.NaN
+    private var values = data.y
+
+    fun at(maxPerX: Float): FloatArray {
+        if (maxPerX != limit) {
+            limit = maxPerX
+            values = limitSlope(data.x, data.y, maxPerX)
+        }
+        return values
+    }
+}
+
+/** Der Wert der gezeichneten Linie an der Stelle [x]; null in einer Lücke und außerhalb. */
+private fun lineAt(data: PlotData, y: FloatArray, x: Float): Float? {
+    val next = firstIndexAtOrAfter(data.x, x)
+    if (next >= data.x.size) return null
+    if (data.x[next] == x) return y[next]
+    if (next == 0 || data.gap[next]) return null
+    val width = data.x[next] - data.x[next - 1]
+    return if (width <= 0f) y[next] else y[next - 1] + (y[next] - y[next - 1]) * (x - data.x[next - 1]) / width
 }
 
 /** Glatte Schrittweite (1, 2, 5 mal Zehnerpotenz), sodass höchstens [maxTicks] Marken in den Bereich fallen. */
@@ -136,6 +180,8 @@ fun ChartStack(
     onCursor: (Long?) -> Unit,
     onWindow: (Window) -> Unit,
     modifier: Modifier = Modifier,
+    /** Das Tempo bereinigt zeichnen: ohne Stand und mit begrenzter Steigung (core/SpeedCurve.kt). */
+    smoothSpeed: Boolean = false,
 ) {
     val viz = LocalViz.current
     val measurer = rememberTextMeasurer()
@@ -197,7 +243,13 @@ fun ChartStack(
         },
     ) {
         for (metric in metrics) {
-            val data = remember(session, metric, axis) { plotData(session, metric, axis) }
+            val smooth = smoothSpeed && metric == Metric.SPEED
+            val data = remember(session, metric, axis, smooth) { plotData(session, metric, axis, withoutStandstill = smooth) }
+            val limited = remember(data) { SlopeLimited(data) }
+            val reference = remember(data) { if (smooth) speedReference(data.y) else 0f }
+            val stops = remember(session, smooth, axis) {
+                if (smooth && axis == Axis.TIME) session.channels[Metric.SPEED]?.let { standstills(it) } ?: emptyList() else emptyList()
+            }
             val color = viz.color(metric)
             val atCursor = cursorMs?.let { session.valueAt(metric, it) }
             val stats = rangeStats?.metrics?.get(metric)
@@ -230,6 +282,8 @@ fun ChartStack(
                 val pad = 6.dp.toPx()
                 val from = window.from
                 val span = max(window.span, 1e-6f)
+                // Bereinigtes Tempo: eine Flanke über das zügige Tempo braucht mindestens FLANK_WIDTH.
+                val ys = if (smooth && reference > 0f) limited.at(reference / (FLANK_WIDTH.toPx() * span / w)) else data.y
 
                 // Wertebereich des sichtbaren Ausschnitts
                 var first = firstIndexAtOrAfter(data.x, from)
@@ -239,8 +293,8 @@ fun ChartStack(
                 var lo = Float.MAX_VALUE
                 var hi = -Float.MAX_VALUE
                 for (i in first..last) {
-                    lo = min(lo, data.y[i])
-                    hi = max(hi, data.y[i])
+                    lo = min(lo, ys[i])
+                    hi = max(hi, ys[i])
                 }
                 if (first > last || lo > hi) {
                     lo = 0f; hi = 1f
@@ -258,6 +312,12 @@ fun ChartStack(
                         val b = px((pause.endMs - session.startMs) / 1000f).coerceIn(0f, w)
                         if (b > a) drawRect(viz.textSecondary.copy(alpha = 0.10f), Offset(a, 0f), Size(b - a, h))
                     }
+                }
+                // Stand: dort hat die bereinigte Tempo-Linie keine Werte
+                for (stop in stops) {
+                    val a = px((stop.startMs - session.startMs) / 1000f).coerceIn(0f, w)
+                    val b = px((stop.endMs - session.startMs) / 1000f).coerceIn(0f, w)
+                    if (b > a) drawRect(color.copy(alpha = 0.10f), Offset(a, 0f), Size(b - a, h))
                 }
 
                 // Gitter; die Achsenwerte kommen zum Schluss über die Linie
@@ -294,8 +354,8 @@ fun ChartStack(
                         val x = px(data.x[i])
                         if (data.gap[i] && i != first) close()
                         if (!open) {
-                            line.moveTo(x, py(data.y[i]))
-                            area.moveTo(x, py(data.y[i]))
+                            line.moveTo(x, py(ys[i]))
+                            area.moveTo(x, py(ys[i]))
                             areaStartX = x
                             open = true
                             lastPx = x
@@ -304,25 +364,25 @@ fun ChartStack(
                         }
                         if (dense) {
                             val column = floor(x)
-                            var lowY = data.y[i]
-                            var highY = data.y[i]
+                            var lowY = ys[i]
+                            var highY = ys[i]
                             var j = i
                             while (j + 1 <= last && !data.gap[j + 1] && floor(px(data.x[j + 1])) == column) {
                                 j++
-                                lowY = min(lowY, data.y[j])
-                                highY = max(highY, data.y[j])
+                                lowY = min(lowY, ys[j])
+                                highY = max(highY, ys[j])
                             }
                             if (j > i) {
-                                line.lineTo(x, py(lowY)); line.lineTo(x, py(highY)); line.lineTo(x, py(data.y[j]))
+                                line.lineTo(x, py(lowY)); line.lineTo(x, py(highY)); line.lineTo(x, py(ys[j]))
                                 area.lineTo(x, py(highY))
                             } else {
-                                line.lineTo(x, py(data.y[i]))
-                                area.lineTo(x, py(data.y[i]))
+                                line.lineTo(x, py(ys[i]))
+                                area.lineTo(x, py(ys[i]))
                             }
                             i = j + 1
                         } else {
-                            line.lineTo(x, py(data.y[i]))
-                            area.lineTo(x, py(data.y[i]))
+                            line.lineTo(x, py(ys[i]))
+                            area.lineTo(x, py(ys[i]))
                             i++
                         }
                         lastPx = x
@@ -343,8 +403,10 @@ fun ChartStack(
                 if (cursorX != null && cursorX >= from && cursorX <= window.to) {
                     val x = px(cursorX)
                     drawLine(viz.textSecondary, Offset(x, 0f), Offset(x, h), strokeWidth = 1.dp.toPx())
-                    if (atCursor != null) {
-                        val y = py(atCursor.toFloat())
+                    // Der Punkt sitzt auf der gezeichneten Linie; die Zahl im Kopf bleibt der Wert des Geräts.
+                    val dot = if (smooth) lineAt(data, ys, cursorX) else atCursor?.toFloat()
+                    if (dot != null) {
+                        val y = py(dot)
                         drawCircle(viz.surface, 6.dp.toPx(), Offset(x, y))
                         drawCircle(color, 4.dp.toPx(), Offset(x, y))
                     }

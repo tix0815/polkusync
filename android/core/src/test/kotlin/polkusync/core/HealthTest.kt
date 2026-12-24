@@ -28,6 +28,18 @@ class HealthTest {
         return out
     }
 
+    @Test
+    fun aHeartRateWithoutMeasurementIsNoHeartRate() {
+        // Byte 16 = 0: Die Uhr hat nicht gemessen, in Byte 17 steht ein stehengebliebener Wert.
+        val stale = record(day0, 0, 0f, 77).also { it[16] = 0 }
+        assertEquals(77, ActivityRecord(record(day0, 0, 0f, 77)).heartRate)
+        assertTrue(ActivityRecord(record(day0, 0, 0f, 77)).heartRateMeasured)
+        assertEquals(0, ActivityRecord(stale).heartRate)
+        assertFalse(ActivityRecord(stale).heartRateMeasured)
+        // der Rohsatz bleibt, wie die Uhr ihn gesendet hat
+        assertEquals(77, ActivityRecord(stale).raw[17].toInt())
+    }
+
     /** Antwort wie von der Uhr: Handle, Status, Rest des 26-Byte-Kopfs, dann die Sätze. */
     private fun activityBody(status: Int, records: List<ByteArray>, slots: Int = records.size): ByteArray {
         val out = ByteArrayOutputStream()

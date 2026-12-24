@@ -20,7 +20,8 @@ private const val MAX_BYTES = 300_000
  *
  * Neben Kartenkacheln und Ortsnamen der dritte Netzzugriff der App, vom Nutzer so gewollt:
  * ein schlichtes GET ohne Konto, ohne Schlüssel und ohne Angaben zu Nutzer, Uhr oder Workouts.
- * Geladen wird nur, wenn die Uhr veraltete Daten meldet und die Einstellung eingeschaltet ist.
+ * Geladen wird nur, wenn die Uhr veraltete Daten meldet und die Einstellung eingeschaltet ist,
+ * oder wenn der Nutzer es in den Einstellungen von Hand auslöst ("Jetzt erneuern").
  */
 class GnssFile(context: Context) {
     private val file = File(context.cacheDir, "gnss/sony.bin")

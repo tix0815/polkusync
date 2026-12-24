@@ -37,7 +37,7 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   gewünscht. Der Weg ist seit dem Mitschnitt bekannt (Notizen 13.6): Die Uhr
   legt auf Anfrage eine Datei an, die gelesen und danach auf der Uhr gelöscht
   wird. Diesen Schreibzugriff hat der Nutzer am 2026-12-24 erlaubt. Gebaut am
-  selben Tag (siehe Stand), an der Uhr noch nicht gelaufen.
+  selben Tag und einmal an der Uhr gelaufen (siehe Stand).
 - Uhrzeit (Nutzer, 2026-12-24): Die App soll die Uhr beim Abruf stellen, wie
   es die Suunto-App tut; nach leerem Akku bleibt die Uhr sonst auf der alten
   Zeit stehen. Das ist ein Schreibzugriff. Noch nicht gebaut, weil nicht
@@ -51,6 +51,14 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   Datei von einem Suunto-Server, ohne Konto und ohne Zugangsdaten). Noch
   nicht gebaut; was die Suunto-App an dieser Uhr dafür sendet, soll der
   Mitschnitt vom 2026-12-24 zeigen.
+- Umzug von der Suunto-App (Nutzer, 2026-12-24): Die App soll die ganze
+  Historie übernehmen können, die bei der Suunto-App liegt: automatisch, ohne
+  Verlust und ohne Duplikate. Am selben Tag recherchiert, noch nicht gebaut.
+  Auf dem Handy legt die Suunto-App nichts Lesbares ab (Notizen, Abschnitt
+  10). Der Weg ist der Konto-Export der Suunto-App (ein ZIP mit FIT, GPX und
+  JSON), den der Nutzer selbst anfordert und der App als Datei gibt; die App
+  geht dafür nicht ins Netz. Der Aufbau des Archivs ist nicht belegt: gebaut
+  wird erst an einem echten Archiv.
 - Weiterhin nicht: Suunto-Cloud (kein Konto, kein Hochladen; einzige Ausnahme
   ist das Laden der GPS-Hilfsdaten, siehe oben), Heatmaps, Firmware-Updates,
   Schreiben auf die Uhr. Ausnahmen beim Schreiben: das Stellen der Uhrzeit,
@@ -182,9 +190,12 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Format der Uhr. Geprüft mit Tests (die Rahmen sind bytegleich mit denen der
   Suunto-App im Mitschnitt, die mitgeschnittene Datei wird gleich gelesen wie
   von einem unabhängigen Python-Leser) und im Emulator mit der Datei aus dem
-  Mitschnitt. **An der Uhr noch nicht gelaufen; keine Zahl ist mit der
-  Anzeige der Uhr oder der Suunto-App verglichen.** Einzelheiten und
-  Annahmen: Notizen 13.8.
+  Mitschnitt. Am 2026-12-24 einmal an der Uhr gelaufen (Debug-Fassung auf
+  dem Testhandy): Die Datei kam vollständig und ist bytegleich mit der, die
+  die Suunto-App am selben Tag gelesen hat; nach dem Löschen beantwortet die
+  Uhr einen neuen Lesezugriff mit 404, die Datei ist also weg. **Keine Zahl
+  ist mit der Anzeige der Uhr oder der Suunto-App verglichen.** Einzelheiten
+  und Annahmen: Notizen 13.8.
 - Uhrzeit der Uhr (Fehlerbericht des Nutzers zu 0.3, 2026-12-24): 0.3 stellt
   die Uhr nicht; nach leerem Akku blieb sie auf der alten Zeit. Behoben im
   Arbeitsstand nach 0.3 (nächster Punkt).
@@ -208,6 +219,34 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   die App den Versatz der Uhr zur Kontrolle); GPS-Hilfsdaten nur bei Format 2
   und einem Stand, der "N/A" oder älter als drei Tage ist (Annahme).
   Einzelheiten: Notizen 13.7.
+- Nachmittag des 2026-12-24 (Arbeitsstand nach 0.3, 97 Tests):
+  - Knopf "Jetzt erneuern" für die GPS-Hilfsdaten (Einstellungen > "Auf die
+    Uhr schreiben"): schreibt die Datei auch dann, wenn der Stand der Uhr
+    jünger als drei Tage ist. Eigener kurzer Lauf (`SyncMode.GNSS`), die
+    Entscheidung trifft `gnssPlan` (core/Gnss.kt). An der Uhr noch nicht
+    gedrückt.
+  - Tempo-Diagramm bereinigt (core/SpeedCurve.kt, ui/Charts.kt;
+    Fehlerbericht des Nutzers: senkrechte Sprünge). Die Uhr setzt das Tempo
+    im Stand auf genau 0 und schießt danach über; über der Distanz hat ein
+    Stand keine Breite, das gab Nadeln. Jetzt fällt der Stand aus der Linie
+    (über der Zeit hinterlegt), und die Steilheit der Linie ist begrenzt
+    (Flanke rund 6 dp breit, also abhängig vom Zoom). Das betrifft nur die
+    Zeichnung: Kennzahlen und Exporte bleiben die Werte der Uhr. Schalter
+    "Rohwerte des Tempos zeigen" unter den Diagrammen, von sich aus aus
+    (Nutzer: bereinigt ist der Standard). Geprüft mit Tests und im Emulator;
+    auf dem Testhandy installiert.
+  - Puls der Tagesaktivität (Fehlerbericht des Nutzers: unsinnige Werte):
+    Byte 16 des Blocks sagt, ob die Uhr gemessen hat; ohne Messung steht in
+    Byte 17 ein alter Wert (Notizen, Abschnitt 11). Die App wertet den Puls
+    nur noch mit Byte 16 = 1. Im Emulator mit dem Bestand der Uhr angesehen,
+    auf dem Testhandy installiert.
+  - Abruf mit einer neuen Aufzeichnung auf der Uhr: Rohdaten, GPX und FIT vom
+    Handy sind bytegleich mit dem Python-Export. Die Uhr führt die beiden
+    älteren Workouts seitdem nicht mehr im Logbuch (Notizen 5.5). Die
+    Rohdaten der neuen liegen in captures/handy-20261224/, noch nicht in der
+    Testbasis: Die Tests gehen von genau zwei Workouts aus, und die neue
+    endet mit einer offenen Pause, die Kotlin zählt und der FIT-Rückweg
+    nicht.
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
@@ -216,10 +255,12 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   den Android-Einstellungen die Berechtigung "Geräte in der Nähe" genommen;
   danach kam PolkuSync ohne neue Kopplung an die Uhr. Bekommt die Suunto-App
   die Berechtigung zurück, gilt das Problem wieder.
-- Offen an der App: Schlaf an der Uhr lesen, prüfen, ob die Datei danach
-  wirklich gelöscht ist, und die Zahlen mit der Uhr vergleichen; die
+- Offen an der App: die Schlafzahlen mit der Uhr vergleichen; die
   GPS-Hilfsdaten an der Uhr schreiben (von selbst erst, wenn ihr Stand älter
-  als drei Tage ist); eine absichtlich verstellte Uhr stellen; die
+  als drei Tage ist, sonst über den Knopf "Jetzt erneuern"); der Import der
+  Suunto-App-Historie (wartet auf ein echtes Export-Archiv); die Tests für
+  mehr als zwei Workouts; im Tempo-Diagramm der Cursor und der Zoom am
+  Handy; eine absichtlich verstellte Uhr stellen; die
   Gesundheitsansicht am Handy durchsehen und die Zahlen
   mit der Uhr vergleichen; Blöcke, die die Uhr mit falschem Datum gestempelt
   hat (die Uhr hält rund 1150 Blöcke Tagesaktivität, mehr gibt sie auch der
@@ -340,9 +381,10 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
   2026-12-24 erlaubt, das Laden der GPS-Hilfsdaten für die Uhr. Für diesen
   dritten Zugriff gilt: nur die eine Datei, die die Uhr braucht, ohne Konto,
   ohne Zugangsdaten und ohne irgendetwas über Nutzer, Uhr oder Workouts
-  mitzuschicken; nur dann, wenn die Uhr veraltete Daten meldet, und
-  abschaltbar. Der fest in die Suunto-App eingebaute Schlüssel der Referenz
-  wird nicht übernommen.
+  mitzuschicken; nur dann, wenn die Uhr veraltete Daten meldet oder der
+  Nutzer es in den Einstellungen von Hand auslöst (Knopf "Jetzt erneuern",
+  Nutzer, 2026-12-24), und abschaltbar. Der fest in die Suunto-App
+  eingebaute Schlüssel der Referenz wird nicht übernommen.
 - Kartenserver (Bedingungen am 2026-12-23 gelesen, vor jeder Änderung neu
   lesen): tile.openstreetmap.org
   (https://operations.osmfoundation.org/policies/tiles/: eigener User-Agent,

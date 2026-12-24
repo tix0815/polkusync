@@ -14,7 +14,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import polkusync.core.ClockOutcome
-import polkusync.core.GNSS_FORMAT
+import polkusync.core.GnssPlan
 import polkusync.core.PullListener
 import polkusync.core.PullResult
 import polkusync.core.RawStore
@@ -25,6 +25,7 @@ import polkusync.core.Whiteboard
 import polkusync.core.WhiteboardException
 import polkusync.core.exportWorkout
 import polkusync.core.gnssIsStale
+import polkusync.core.gnssPlan
 import polkusync.core.pullActivity
 import polkusync.core.pullEntries
 import polkusync.core.decodeSleep
@@ -104,6 +105,18 @@ private const val HEALTH_FIRST_DAYS = 30L
  */
 private const val HEALTH_REREAD_MS = 20 * 60_000L
 
+/** Was ein Lauf an der Uhr tun soll. */
+enum class SyncMode {
+    /** Der normale Abruf. */
+    SYNC,
+
+    /** Prüfabruf: alles noch einmal lesen und vergleichen, nichts speichern, nichts schreiben. */
+    VERIFY,
+
+    /** Nur die GPS-Hilfsdaten, von Hand ausgelöst: schreibt sie auch bei aktuellem Stand der Uhr. */
+    GNSS,
+}
+
 /**
  * Ein kompletter Abruf wie `suunto sync` am Mac: alles holen, was die Uhr hat und
  * hier fehlt, dann GPX und FIT schreiben und nach Download/PolkuSync kopieren.
@@ -115,8 +128,11 @@ private const val HEALTH_REREAD_MS = 20 * 60_000L
  * Der normale Abruf schreibt an zwei Stellen auf die Uhr, wenn es eingeschaltet ist: Uhrzeit
  * und Zeitzone (core/WatchClock.kt) und die GPS-Hilfsdaten (core/Gnss.kt). Beides kommt nach
  * den Workouts und den Gesundheitsdaten, damit ein Fehler dort das Lesen nicht aufhält.
+ *
+ * [SyncMode.GNSS] ist kein Abruf: Der Lauf verbindet sich und erneuert nur die GPS-Hilfsdaten.
  */
-class SyncRun(private val context: Context, private val output: SyncOutput, private val verify: Boolean = false) {
+class SyncRun(private val context: Context, private val output: SyncOutput, private val mode: SyncMode = SyncMode.SYNC) {
+    private val verify = mode == SyncMode.VERIFY
     private val store = RawStore(File(context.filesDir, "captures"))
     private val exports = exportsDir(context)
     private val publisher = Publisher(context)
@@ -137,6 +153,7 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
     /** Liefert eine Zusammenfassung; wirft, wenn der Abruf nicht durchlief. */
     suspend fun run(): String = withContext(Dispatchers.Default) {
         if (verify) return@withContext verifyRun()
+        if (mode == SyncMode.GNSS) return@withContext gnssRun()
         var failure: Exception? = null
         var result: PullResult? = null
         var onWatch = 0
@@ -309,25 +326,22 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
     /**
      * Erneuert die GPS-Hilfsdaten der Uhr, wenn sie veraltet sind: fragt die Uhr nach Stand und
      * Format, lädt die Datei (der dritte Netzzugriff der App) und schreibt sie unverändert auf die Uhr.
+     *
+     * [force]: von Hand ausgelöst, schreibt auch bei aktuellem Stand (core/Gnss.kt, `gnssPlan`).
+     * Liefert, was dabei herauskam, als einen Satz.
      */
-    private suspend fun updateGnss(whiteboard: Whiteboard) {
+    private suspend fun updateGnss(whiteboard: Whiteboard, force: Boolean = false): String {
         status(tr("Prüfe die GPS-Hilfsdaten …", "Checking the GPS assistance data …"))
         try {
             val state = readGnssState(whiteboard)
-            if (state.format != GNSS_FORMAT) {
-                say(tr("GPS-Hilfsdaten: Die Uhr meldet Format ${state.format}; dafür ist der Ablauf nicht bekannt, nichts geschrieben.", "GPS assistance data: the watch reports format ${state.format}; the procedure for it is not known, nothing written."))
-                return
-            }
-            when (gnssIsStale(state.date, LocalDate.now(ZoneOffset.UTC))) {
-                null -> {
-                    say(tr("GPS-Hilfsdaten: Stand der Uhr nicht lesbar (${state.date}), nichts geschrieben.", "GPS assistance data: the watch's date is not readable (${state.date}), nothing written."))
-                    return
-                }
-                false -> {
-                    say(tr("GPS-Hilfsdaten der Uhr sind aktuell (Stand ${state.date?.take(10)}).", "The watch's GPS assistance data is current (date ${state.date?.take(10)})."))
-                    return
-                }
-                true -> Unit
+            when (gnssPlan(state, LocalDate.now(ZoneOffset.UTC), force)) {
+                GnssPlan.UNKNOWN_FORMAT ->
+                    return tr("GPS-Hilfsdaten: Die Uhr meldet Format ${state.format}; dafür ist der Ablauf nicht bekannt, nichts geschrieben.", "GPS assistance data: the watch reports format ${state.format}; the procedure for it is not known, nothing written.").also(::say)
+                GnssPlan.UNREADABLE ->
+                    return tr("GPS-Hilfsdaten: Stand der Uhr nicht lesbar (${state.date}), nichts geschrieben.", "GPS assistance data: the watch's date is not readable (${state.date}), nothing written.").also(::say)
+                GnssPlan.CURRENT ->
+                    return tr("GPS-Hilfsdaten der Uhr sind aktuell (Stand ${state.date?.take(10)}).", "The watch's GPS assistance data is current (date ${state.date?.take(10)}).").also(::say)
+                GnssPlan.WRITE -> say(tr("GPS-Hilfsdaten der Uhr: Stand ${state.date?.take(10)}.", "GPS assistance data on the watch: date ${state.date?.take(10)}."))
             }
             status(tr("Lade die GPS-Hilfsdaten …", "Downloading the GPS assistance data …"))
             val data = try {
@@ -335,7 +349,7 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
             } catch (error: IOException) {
                 gnssNote = tr("GPS-Hilfsdaten nicht geladen: ${error.message}.", "GPS assistance data not downloaded: ${error.message}.")
                 say(gnssNote!!)
-                return
+                return gnssNote!!
             }
             say(tr("GPS-Hilfsdaten geladen (${kb(data.size)}), schreibe sie auf die Uhr …", "GPS assistance data downloaded (${kb(data.size)}), writing it to the watch …"))
             val started = SystemClock.elapsedRealtime()
@@ -359,6 +373,16 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
             gnssNote = tr("GPS-Hilfsdaten nicht erneuert: ${error.message}.", "GPS assistance data not renewed: ${error.message}.")
             say(gnssNote!!)
         }
+        return gnssNote!!
+    }
+
+    /**
+     * Nur die GPS-Hilfsdaten, vom Nutzer in den Einstellungen ausgelöst. Kein Abruf: Weder Logbuch
+     * noch Gesundheit werden gelesen, die Uhrzeit wird nicht gestellt, exportiert wird nichts.
+     */
+    private suspend fun gnssRun(): String {
+        say(tr("GPS-Hilfsdaten jetzt erneuern: Sie werden auch geschrieben, wenn die Uhr ihren Stand für aktuell hält. Sonst wird nichts gelesen und nichts geschrieben.", "Renew GPS assistance data now: it is written even if the watch considers its data current. Nothing else is read or written."))
+        return withWatch("gps") { whiteboard -> updateGnss(whiteboard, force = true) }
     }
 
     private suspend fun verifyRun(): String {
@@ -415,9 +439,12 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
         }
     }
 
-    /** Holt nach [target], was dort fehlt; im Normalfall sind das die gespeicherten Rohdaten. */
-    private suspend fun pull(target: RawStore = store): Pair<Int, PullResult> {
-        val trace = Trace(File(context.filesDir, "logs"), if (verify) "pruef" else "sync")
+    /**
+     * Sucht die Uhr, verbindet sich und führt [block] nach Handshake und Kopplung aus; danach wird
+     * die Verbindung geschlossen. [label] benennt den Mitschnitt in files/logs.
+     */
+    private suspend fun <T> withWatch(label: String, block: suspend (Whiteboard) -> T): T {
+        val trace = Trace(File(context.filesDir, "logs"), label)
         val link = WatchLink(context, ::say, trace)
         try {
             status(tr("Suche die Uhr …", "Looking for the watch …"))
@@ -431,6 +458,17 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
                 whiteboard.start()
                 say(tr("Verbunden, Handshake beantwortet.", "Connected, handshake answered."))
                 link.awaitBonded()
+                block(whiteboard)
+            }
+        } finally {
+            link.close()
+            trace.close()
+        }
+    }
+
+    /** Holt nach [target], was dort fehlt; im Normalfall sind das die gespeicherten Rohdaten. */
+    private suspend fun pull(target: RawStore = store): Pair<Int, PullResult> =
+        withWatch(if (verify) "pruef" else "sync") { whiteboard ->
                 status(tr("Lese das Logbuch …", "Reading the logbook …"))
                 val entries = whiteboard.listEntries()
                 val missing = entries.filter { !target.isComplete(it.id) }
@@ -474,12 +512,7 @@ class SyncRun(private val context: Context, private val output: SyncOutput, priv
                 if (!verify && App.instance.settings.setClock.value) setClock(whiteboard)
                 if (!verify && App.instance.settings.gnss.value) updateGnss(whiteboard)
                 entries.size to pulled
-            }
-        } finally {
-            link.close()
-            trace.close()
         }
-    }
 
     /** Schreibt fehlende Exporte und kopiert Rohdaten und Exporte in den Download-Ordner. */
     private fun exportAndPublish(): Int {

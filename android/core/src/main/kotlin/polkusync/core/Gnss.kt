@@ -68,6 +68,35 @@ fun gnssIsStale(date: String?, today: LocalDate, maxAgeDays: Long = GNSS_MAX_AGE
     return ChronoUnit.DAYS.between(day, today) > maxAgeDays
 }
 
+/** Was mit den Hilfsdaten zu tun ist. */
+enum class GnssPlan {
+    /** Die Uhr meldet ein anderes Format als [GNSS_FORMAT]; dafür ist der Ablauf nicht bekannt. */
+    UNKNOWN_FORMAT,
+
+    /** Der Stand der Uhr ist nicht zu deuten. */
+    UNREADABLE,
+
+    /** Die Uhr hält ihre Daten für aktuell. */
+    CURRENT,
+
+    /** Laden und schreiben. */
+    WRITE,
+}
+
+/**
+ * Entscheidet aus dem, was die Uhr meldet. [force]: vom Nutzer von Hand ausgelöst; dann wird auch
+ * ein aktueller Stand erneuert. Format und Lesbarkeit des Stands gelten weiter: Ohne sie ist nicht
+ * gesagt, dass diese Uhr die Datei so erwartet wie die Testuhr.
+ */
+fun gnssPlan(state: GnssState, today: LocalDate, force: Boolean = false): GnssPlan {
+    if (state.format != GNSS_FORMAT) return GnssPlan.UNKNOWN_FORMAT
+    return when (gnssIsStale(state.date, today)) {
+        null -> GnssPlan.UNREADABLE
+        true -> GnssPlan.WRITE
+        false -> if (force) GnssPlan.WRITE else GnssPlan.CURRENT
+    }
+}
+
 /**
  * Die Parameter aller PUTs eines Uploads, in Sendereihenfolge: zuerst der Beginn ohne Parameter,
  * dann je Stück ein Bytefeld (Typ 0x000D) mit Kennung 2, Gesamtlänge, Stand nach diesem Stück

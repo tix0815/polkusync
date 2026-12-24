@@ -82,13 +82,13 @@ class SyncService : Service(), SyncOutput {
         val wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "polkusync:sync")
             .apply { acquire(45 * 60_000L) }
-        val verify = intent?.getBooleanExtra(EXTRA_VERIFY, false) == true
+        val mode = intent?.getStringExtra(EXTRA_MODE)?.let { name -> SyncMode.entries.firstOrNull { it.name == name } } ?: SyncMode.SYNC
         SyncState.begin()
         job = scope.launch {
             var result: String? = null
             var failure: String? = null
             try {
-                result = SyncRun(applicationContext, this@SyncService, verify).run()
+                result = SyncRun(applicationContext, this@SyncService, mode).run()
             } catch (error: CancellationException) {
                 failure = tr("abgebrochen", "cancelled")
                 throw error
@@ -151,11 +151,11 @@ class SyncService : Service(), SyncOutput {
     }
 
     companion object {
-        private const val EXTRA_VERIFY = "verify"
+        private const val EXTRA_MODE = "mode"
 
-        /** [verify]: Prüfabruf statt Abruf, siehe [SyncRun]. */
-        fun start(context: Context, verify: Boolean = false) {
-            context.startForegroundService(Intent(context, SyncService::class.java).putExtra(EXTRA_VERIFY, verify))
+        /** [mode]: Abruf, Prüfabruf oder nur die GPS-Hilfsdaten, siehe [SyncRun]. */
+        fun start(context: Context, mode: SyncMode = SyncMode.SYNC) {
+            context.startForegroundService(Intent(context, SyncService::class.java).putExtra(EXTRA_MODE, mode.name))
         }
     }
 }

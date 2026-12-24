@@ -290,6 +290,16 @@ class WatchWriteTest {
         assertEquals(true, gnssIsStale("2031-05-16T00:00:00Z", today))
         assertNull(gnssIsStale("gestern", today))
         assertNull(gnssIsStale(null, today))
+
+        // von Hand ausgelöst: auch ein aktueller Stand wird erneuert, sonst bleibt alles gesperrt
+        assertEquals(GnssPlan.CURRENT, gnssPlan(GnssState("2031-05-20T00:00:00Z", 2), today))
+        assertEquals(GnssPlan.WRITE, gnssPlan(GnssState("2031-05-20T00:00:00Z", 2), today, force = true))
+        assertEquals(GnssPlan.WRITE, gnssPlan(GnssState("N/A", 2), today))
+        assertEquals(GnssPlan.WRITE, gnssPlan(GnssState("2031-05-16T00:00:00Z", 2), today))
+        assertEquals(GnssPlan.UNKNOWN_FORMAT, gnssPlan(GnssState("N/A", 1), today, force = true))
+        assertEquals(GnssPlan.UNKNOWN_FORMAT, gnssPlan(GnssState("N/A", null), today, force = true))
+        assertEquals(GnssPlan.UNREADABLE, gnssPlan(GnssState("gestern", 2), today, force = true))
+        assertEquals(GnssPlan.UNREADABLE, gnssPlan(GnssState(null, 2), today, force = true))
     }
 
     @Test

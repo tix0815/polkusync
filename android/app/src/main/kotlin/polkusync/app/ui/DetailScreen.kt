@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -119,6 +120,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val viz = LocalViz.current
     val look by app.settings.mapLook.collectAsState()
+    val speedSmooth by app.settings.speedSmooth.collectAsState()
     val start = local(session.startMs, session.utcOffsetMin)
     val hasTrack = session.fixes.size >= 2
 
@@ -267,7 +269,23 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
                                     rangeStats = stats, cursorMs = cursorMs,
                                     onCursor = { cursorMs = it }, onWindow = { window = it },
                                     modifier = Modifier.fillMaxWidth(),
+                                    smoothSpeed = speedSmooth,
                                 )
+                                if (Metric.SPEED in selected) {
+                                    // Bereinigt ist der Normalfall; der Schalter ist für den Blick auf die Werte des Geräts.
+                                    if (speedSmooth) {
+                                        Note(
+                                            if (axis == Axis.TIME) tr("Tempo: Stand ist blau hinterlegt statt als Sprung auf 0 gezeichnet, steile Zacken sind abgeflacht. Hineinzoomen zeigt mehr.", "Speed: standing is shaded blue instead of drawn as a jump to 0, steep spikes are flattened. Zooming in shows more.")
+                                            else tr("Tempo: Stand fällt weg statt als Nadel auf 0 gezeichnet zu werden, steile Zacken sind abgeflacht. Hineinzoomen zeigt mehr.", "Speed: standing is left out instead of drawn as a needle to 0, steep spikes are flattened. Zooming in shows more."),
+                                        )
+                                    } else {
+                                        Note(tr("Tempo: jeder Wert des Geräts, auch die Sprünge auf 0 im Stand.", "Speed: every value from the device, including the jumps to 0 while standing."))
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(tr("Rohwerte des Tempos zeigen", "Show raw speed values"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                        Switch(checked = !speedSmooth, onCheckedChange = { app.settings.setSpeedSmooth(!it) })
+                                    }
+                                }
                                 if (axis == Axis.TIME && session.pauses.isNotEmpty()) {
                                     Note(tr("Grau hinterlegt: Pause. Die Uhr misst den Puls dort weiter, alles andere ruht.", "Grey background: pause. The watch keeps measuring heart rate there, everything else rests."))
                                 }

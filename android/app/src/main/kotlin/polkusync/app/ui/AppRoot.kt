@@ -66,6 +66,7 @@ import kotlinx.coroutines.launch
 import polkusync.app.App
 import polkusync.app.ImportOutcome
 import polkusync.app.ImportReport
+import polkusync.app.SyncMode
 import polkusync.app.SyncService
 import polkusync.app.SyncSnapshot
 import polkusync.app.SyncState
@@ -121,15 +122,15 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
         }
     }
 
-    // Merkt über die Berechtigungsfrage hinweg, ob ein Prüfabruf gemeint war.
-    var verifyNext by remember { mutableStateOf(false) }
+    // Merkt über die Berechtigungsfrage hinweg, welcher Lauf gemeint war.
+    var modeNext by remember { mutableStateOf(SyncMode.SYNC) }
 
     fun startSync() {
         if (context.getSystemService(BluetoothManager::class.java).adapter?.isEnabled != true) {
             scope.launch { snackbar.showSnackbar(tr("Bluetooth ist ausgeschaltet. Bitte einschalten und noch einmal tippen.", "Bluetooth is switched off. Please switch it on and tap again.")) }
             return
         }
-        SyncService.start(context, verify = verifyNext)
+        SyncService.start(context, modeNext)
         showSync = true
     }
 
@@ -141,12 +142,12 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
         }
     }
 
-    fun requestSync(verify: Boolean = false) {
+    fun requestSync(mode: SyncMode = SyncMode.SYNC) {
         if (sync.running) {
             showSync = true
             return
         }
-        verifyNext = verify
+        modeNext = mode
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val missing = BLUETOOTH.filter { !context.granted(it) }.toMutableList()
         if (!context.granted(Manifest.permission.POST_NOTIFICATIONS) && (missing.isNotEmpty() || !prefs.getBoolean("askedNotifications", false))) {
@@ -208,7 +209,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
             exit = slideOutHorizontally { it / 4 } + fadeOut(),
         ) {
             SettingsScreen(
-                sync = sync, onBack = { showSettings = false }, onSync = { requestSync() }, onVerify = { requestSync(verify = true) },
+                sync = sync, onBack = { showSettings = false }, onSync = { requestSync() }, onVerify = { requestSync(SyncMode.VERIFY) }, onGnss = { requestSync(SyncMode.GNSS) },
                 onShowSync = { showSync = true }, onImport = pickFiles,
             )
         }
