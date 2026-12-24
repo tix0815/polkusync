@@ -12,8 +12,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -48,12 +50,18 @@ class TileStore(context: Context) {
     private val nothing: ImageBitmap = ImageBitmap(1, 1)
     private val lock = Any()
     private var wanted: List<TileKey> = emptyList()
+
+    /** Kacheln für ein Teilen-Bild; sie laufen über dieselben zwei Abrufe wie die der Karte. */
+    private var forPicture: List<TileKey> = emptyList()
     private val busy = HashSet<TileKey>()
     private val failedAt = HashMap<TileKey, Long>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val userAgent = "${context.getString(R.string.app_name)}/${BuildConfig.VERSION_NAME} (Android; ${context.packageName})"
 
     private val _generation = MutableStateFlow(0)
+
+    /** Zählt jeden abgeschlossenen Versuch, auch einen gescheiterten. */
+    private val settled = MutableStateFlow(0)
 
     /** Zählt hoch, sobald eine neue Kachel da ist; wer zeichnet, liest das mit. */
     val generation: StateFlow<Int> = _generation
@@ -76,12 +84,45 @@ class TileStore(context: Context) {
         if (keys.isNotEmpty()) wake.trySend(Unit)
     }
 
+    /**
+     * Holt genau diese Kacheln für ein Teilen-Bild, das gerade zu sehen ist. Was nach [timeoutMs]
+     * oder nach einem Fehlschlag nicht da ist, fehlt im Ergebnis.
+     */
+    suspend fun fetch(keys: Set<TileKey>, timeoutMs: Long = 40_000): Map<TileKey, ImageBitmap> {
+        val got = HashMap<TileKey, ImageBitmap>()
+        fun open(): List<TileKey> {
+            for (key in keys) if (key !in got) memory.get(key)?.let { got[key] = it }
+            val now = System.currentTimeMillis()
+            return synchronized(lock) { keys.filter { it !in got && now - (failedAt[it] ?: 0) > RETRY_MS } }
+        }
+        var asked: List<TileKey> = emptyList()
+        try {
+            withTimeoutOrNull(timeoutMs) {
+                while (true) {
+                    val seen = settled.value
+                    val open = open()
+                    if (open.isEmpty()) break
+                    asked = open
+                    synchronized(lock) { forPicture = open }
+                    wake.trySend(Unit)
+                    settled.first { it != seen }
+                }
+            }
+        } finally {
+            synchronized(lock) { if (forPicture === asked) forPicture = emptyList() }
+        }
+        return got
+    }
+
     private fun next(): TileKey? = synchronized(lock) {
         val now = System.currentTimeMillis()
-        val key = wanted.firstOrNull {
+        val key = (wanted.asSequence() + forPicture).firstOrNull {
             it.source.url != null && memory.get(it) == null && it !in busy && now - (failedAt[it] ?: 0) > RETRY_MS
         }
-        if (key != null) busy.add(key)
+        if (key != null) {
+            busy.add(key)
+            wake.trySend(Unit) // der andere Abruf kann an der nächsten arbeiten
+        }
         key
     }
 
@@ -105,6 +146,7 @@ class TileStore(context: Context) {
                 synchronized(lock) { failedAt[key] = System.currentTimeMillis() }
             } finally {
                 synchronized(lock) { busy.remove(key) }
+                settled.value++
             }
         }
     }

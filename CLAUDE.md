@@ -59,17 +59,15 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   anfordert und der App als Datei gibt; die App geht dafür nicht ins Netz.
   Am selben Tag an einem echten Archiv gebaut (siehe Stand; Notizen,
   Abschnitt 14).
-- Bilder und Teilen (Nutzer, 2026-12-24; Roadmap, nicht gebaut): Bilder je
-  Aktivität, und der Export des Tracks als Bild zum Teilen mit Freunden
-  ("nur hübscher als bei Suunto"), auch für eine Reise aus mehreren
-  Tagesetappen auf einem Bild. **Vor dem Bau will der Nutzer mehrere Entwürfe
-  sehen** und eigene Ideen einbringen. Was andere Apps dabei können, ist
-  recherchiert (nur aus Texten, keine Bildschirmfotos gesehen). Acht
-  Entwürfe liegen seit dem 2026-12-24 lokal in `entwuerfe/teilen/`
-  (`index.html`, erzeugt von `make.py`; sechs für ein Workout, zwei für eine
-  Reise). Der Ordner zeigt echte Tracks und Ortsnamen und ist über
-  `.git/info/exclude` von Git ausgenommen: nie veröffentlichen. Die Auswahl
-  des Nutzers steht aus; in der App ist davon nichts gebaut.
+- Bilder und Teilen (Nutzer, 2026-12-24): der Track als Bild zum Teilen mit
+  Freunden ("nur hübscher als bei Suunto"), auch eine Reise aus mehreren
+  Tagesetappen auf einem Bild. Der Nutzer hat acht Entwürfe gesehen und "alle
+  entwürfe bauen" entschieden; gebaut am selben Tag (siehe Stand). Zahlen auf
+  dem Bild: die zehn beliebtesten, frei an- und abwählbar, mit Vorauswahl.
+  Fotos müssen auch als HEIC gehen, ausgegeben wird PNG oder JPEG. Die
+  Entwürfe liegen lokal in `entwuerfe/teilen/` (echte Tracks und Ortsnamen,
+  über `.git/info/exclude` ausgenommen): nie veröffentlichen. Noch nicht
+  gebaut: Bilder, die dauerhaft zu einer Aktivität gehören.
 - Andere Uhren (Nutzer, 2026-12-24): Ein Bekannter des Nutzers hat ebenfalls
   eine 9 Baro und soll die App bekommen. Ein neueres, kleineres
   Schwestermodell ist im Haushalt, aber noch nie probiert ("später"); die
@@ -285,6 +283,20 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   **Am Handy ist der Import noch nicht gelaufen**; die Debug-Fassung mit
   diesem Stand ist dort installiert. Einzelheiten und Annahmen: Notizen,
   Abschnitt 14.
+- Teilen-Bild (2026-12-24, nachmittags; Arbeitsstand nach 0.3): Bild-Symbol in
+  der Detailansicht, Knopf "Reise als Bild teilen" in der Tour-Ansicht. Sechs
+  Entwürfe für ein Workout (Karte, Farbspur, Poster, Nacht, Story mit eigenem
+  Foto, durchsichtiger Sticker), zwei für eine Reise (Reisekarte mit
+  Lagekärtchen für weit abseits liegende Tage, Tageskacheln mit Höhenband).
+  Titel, Zahlen (`ShareFigure`), große Zahl, Grundkarte, Privatzone (von sich
+  aus aus) und Schriftzug sind wählbar. Rechnen: core/ShareGeometry.kt mit
+  Tests; Zeichnen: ui/SharePicture.kt (die Vorschau ist das Bild selbst);
+  Bedienung: ui/ShareScreen.kt; `TileStore.fetch` lädt nur die Kacheln des
+  Bildes über dieselben zwei Abrufe. Fotos kommen über die Fotoauswahl von
+  Android (keine Berechtigung), Angaben im Foto wie der Aufnahmeort gelangen
+  nicht ins Bild. Geprüft im Emulator: alle Entwürfe, 0,4 km bis 40 Etappen,
+  ein gedrehtes HEIC, Englisch, OpenTopoMap, ohne Karte. **Am Handy
+  installiert, dort nicht durchgesehen.**
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
@@ -299,7 +311,7 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Konto-Exports am Handy (Zahl der Workouts mit der Suunto-App vergleichen,
   Gesundheitsansicht über Jahre, Ortsnamen nach einem großen Import) und
   daraus noch Bilder, Routen und die Zusatzfelder der FIT-Dateien
-  (Beschreibung, Gefühl, Erholungszeit); Entwürfe für das Teilen-Bild; die
+  (Beschreibung, Gefühl, Erholungszeit); das Teilen-Bild am Handy ansehen; die
   Tests für mehr als zwei Workouts; im Tempo-Diagramm der Cursor und der Zoom am
   Handy; eine absichtlich verstellte Uhr stellen; die
   Gesundheitsansicht am Handy durchsehen und die Zahlen
@@ -440,6 +452,13 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
   Routen-Ebenen sind deshalb von sich aus ausgeschaltet. Die App lädt je
   Server nur, was zu sehen ist, höchstens zwei Abrufe zugleich, und hält
   Kacheln 30 Tage. Daran nichts lockern.
+  Für das Teilen-Bild am 2026-12-24 neu gelesen: Keine der Seiten verbietet
+  ein einzelnes Bild, keine nennt es ausdrücklich. OSM verlangt auf Bildern
+  ohne Links die ausgeschriebene Adresse openstreetmap.org/copyright (steht
+  auf dem Bild); ein Bild mit OpenTopoMap steht unter CC-BY-SA. Offen: Die
+  Seite von CyclOSM nennt fürs Zwischenspeichern "up to a few hours", die App
+  hält auch diese Kacheln 30 Tage; OSM will die Ablaufangaben des Servers
+  beachtet haben, die App liest sie nicht.
 - Ortsnamen: Der öffentliche Nominatim-Server hat Nutzungsregeln
   (https://operations.osmfoundation.org/policies/nominatim/): höchstens eine
   Abfrage je Sekunde über alle Nutzer, App per User-Agent kenntlich, Ergebnisse
@@ -493,6 +512,10 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
   2026-12-24): als Issue bei jarnose/harbour-suuntosync, auf Englisch, mit
   Verweis auf unsere Notizen. Ohne persönliche Angaben und ohne Rohdaten;
   den Text sieht der Nutzer, bevor er unter seinem Konto veröffentlicht wird.
+  Das erste Issue ist seit dem 2026-12-24 veröffentlicht
+  (jarnose/harbour-suuntosync#1: Uhrzeit, Schlafdatei, GPS-Hilfsdaten,
+  Byte 16 der Tagesaktivität, Aufräumen des Logbuchs); Späteres als
+  Kommentar dort oder als neues Issue.
 - Annahmen in docs/protocol-notes.md klar als Annahme markieren.
 - MIT-Lizenz des Referenzprojekts beachten, wenn Code übernommen wird.
 

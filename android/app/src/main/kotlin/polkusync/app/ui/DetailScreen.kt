@@ -159,6 +159,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
     var mapFraction by rememberSaveable { mutableFloatStateOf(0.42f) }
     var showLayers by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    var showPicture by rememberSaveable(session.id) { mutableStateOf(false) }
     var editNames by remember { mutableStateOf(false) }
     val names = rememberNames(session.id)
     val title = names.title(session.sport.label)
@@ -184,6 +185,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, tr("Zurück", "Back")) } },
             actions = {
+                if (hasTrack) IconButton(onClick = { showPicture = true }) { Icon(AppIcons.Picture, tr("Als Bild teilen", "Share as picture")) }
                 IconButton(onClick = { showExport = true }) { Icon(AppIcons.Share, tr("Exportieren und teilen", "Export and share")) }
                 IconButton(onClick = { menu = true }) { Icon(AppIcons.More, tr("Mehr", "More")) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -323,6 +325,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
             }
         }
     }
+    if (showPicture) ShareScreen(listOf(session), names.custom ?: names.route ?: session.sport.label, onBack = { showPicture = false })
     if (showExport) {
         val label = when {
             !zoomed -> ""

@@ -3,6 +3,7 @@ package polkusync.app
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import polkusync.core.ShareFigure
 import polkusync.core.tr
 
 /** Eine Quelle für Kartenkacheln: eine Grundkarte oder eine Überlagerung. */
@@ -249,6 +250,35 @@ class Settings(context: Context) {
     var sleepDeleteCheck: Int
         get() = prefs.getInt("sleepDeleteCheck", -1)
         set(value) = prefs.edit().putInt("sleepDeleteCheck", value).apply()
+
+    /** Welche Zahlen auf dem Teilen-Bild stehen; die Auswahl gilt für alle Entwürfe. */
+    private val _shareFigures = MutableStateFlow(
+        prefs.getStringSet("shareFigures", null)?.let { names -> ShareFigure.entries.filter { it.name in names }.toSet() } ?: ShareFigure.DEFAULT,
+    )
+    val shareFigures: StateFlow<Set<ShareFigure>> = _shareFigures
+
+    fun setShareFigures(figures: Set<ShareFigure>) {
+        prefs.edit().putStringSet("shareFigures", figures.map { it.name }.toSet()).apply()
+        _shareFigures.value = figures
+    }
+
+    /** Privatzone des Teilen-Bilds in Metern, 0 = aus. */
+    private val _sharePrivacy = MutableStateFlow(prefs.getInt("sharePrivacy", 0))
+    val sharePrivacy: StateFlow<Int> = _sharePrivacy
+
+    fun setSharePrivacy(meters: Int) {
+        prefs.edit().putInt("sharePrivacy", meters).apply()
+        _sharePrivacy.value = meters
+    }
+
+    /** Ob der Name der App klein auf dem Teilen-Bild steht. */
+    private val _shareMark = MutableStateFlow(prefs.getBoolean("shareMark", true))
+    val shareMark: StateFlow<Boolean> = _shareMark
+
+    fun setShareMark(on: Boolean) {
+        prefs.edit().putBoolean("shareMark", on).apply()
+        _shareMark.value = on
+    }
 
     /** Tagesziel für Schritte; die Uhr gibt ihr eigenes Ziel nicht heraus. */
     private val _stepGoal = MutableStateFlow(prefs.getInt("stepGoal", DEFAULT_STEP_GOAL))

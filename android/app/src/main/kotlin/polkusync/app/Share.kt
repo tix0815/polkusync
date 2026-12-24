@@ -1,9 +1,12 @@
 package polkusync.app
 
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
@@ -71,4 +74,24 @@ suspend fun shareFile(context: Context, file: ExportFile) {
 suspend fun saveFile(context: Context, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
     val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException(tr("Der Speicherort lässt sich nicht öffnen.", "The location cannot be opened."))
     stream.use { it.write(bytes) }
+}
+
+/** Legt ein Bild in der Galerie ab (Pictures/PolkuSync); braucht keine Berechtigung. */
+suspend fun saveToGallery(context: Context, file: ExportFile) = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
+        put(MediaStore.Images.Media.MIME_TYPE, file.mime)
+        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/${Publisher.FOLDER}")
+        put(MediaStore.Images.Media.IS_PENDING, 1)
+    }
+    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        ?: throw IOException(tr("Die Galerie nimmt das Bild nicht an.", "The gallery does not accept the picture."))
+    try {
+        (resolver.openOutputStream(uri) ?: throw IOException(tr("Die Galerie lässt sich nicht beschreiben.", "The gallery cannot be written."))).use { it.write(file.bytes) }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+    } catch (error: Exception) {
+        resolver.delete(uri, null, null)
+        throw error
+    }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,7 @@ fun TourScreen(ids: List<String>, onBack: () -> Unit) {
     val loaded by produceState<Result<List<Session>>?>(initialValue = null, ids) {
         value = runCatching { ids.map { App.instance.library.load(it) }.sortedBy { it.startMs } }
     }
+    var pictureTitle by rememberSaveable { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column {
             TopAppBar(
@@ -83,16 +85,19 @@ fun TourScreen(ids: List<String>, onBack: () -> Unit) {
                     tr("Die Aufzeichnungen lassen sich nicht lesen: ${result.exceptionOrNull()?.message}", "The recordings cannot be read: ${result.exceptionOrNull()?.message}"),
                     Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error,
                 )
-                else -> TourContent(result.getOrThrow())
+                else -> TourContent(result.getOrThrow(), onPicture = { pictureTitle = it })
             }
         }
+        val sessions = loaded?.getOrNull()
+        val title = pictureTitle
+        if (sessions != null && title != null) ShareScreen(sessions, title, trip = true, onBack = { pictureTitle = null })
     }
 }
 
 private val TOUR_FORMATS = listOf(ExportFormat.GPX, ExportFormat.KML, ExportFormat.KMZ, ExportFormat.GEOJSON)
 
 @Composable
-private fun TourContent(sessions: List<Session>) {
+private fun TourContent(sessions: List<Session>, onPicture: (String) -> Unit) {
     val actions = rememberExportActions()
     val look by App.instance.settings.mapLook.collectAsState()
     var showLayers by remember { mutableStateOf(false) }
@@ -119,6 +124,13 @@ private fun TourContent(sessions: List<Session>) {
         val title = name.trim().ifEmpty { "Tour" }
         val tracks = if (options.singleTrack) base.tracks.map { ExportTrack(title, it.type, it.description, it.segments) } else base.tracks
         return Tour(title, base.stages, tracks, base.waypoints)
+    }
+
+    /** Das Datum steht auf dem Bild für sich; der selbst gewählte Name gilt, sonst die Orte. */
+    fun pictureTitle(): String {
+        if (nameEdited && name.isNotBlank()) return name.trim()
+        val ends = listOfNotNull(names[sessions.first().id]?.start, names[sessions.last().id]?.end).distinct()
+        return ends.joinToString(" – ").ifEmpty { tr("Unsere Reise", "Our trip") }
     }
 
     suspend fun build(): ExportFile {
@@ -176,6 +188,14 @@ private fun TourContent(sessions: List<Session>) {
                         Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+
+            if (lines.isNotEmpty()) {
+                FilledTonalButton(onClick = { onPicture(pictureTitle()) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Icon(AppIcons.Picture, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Reise als Bild teilen", "Share trip as picture"))
                 }
             }
 
