@@ -79,4 +79,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
+    // Zeitplan und Netzbedingungen des Backups (BackupWork.kt).
+    implementation("androidx.work:work-runtime:2.12.0")
 }

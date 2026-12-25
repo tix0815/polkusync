@@ -4,7 +4,7 @@
     <!-- Bluetooth zur Uhr, ohne Standort. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Netz ausschließlich für Kartenkacheln (TileStore.kt); sonst gibt es keinen Netzzugriff. -->
+    <!-- Netz für Kartenkacheln, Ortsnamen, die GPS-Hilfsdaten der Uhr und das Backup zum eigenen Server (CLAUDE.md, Regeln). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Abruf läuft weiter, wenn die App verlassen wird. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

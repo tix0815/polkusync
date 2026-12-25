@@ -3,6 +3,7 @@ package polkusync.app
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
 import polkusync.core.ShareFigure
 import polkusync.core.tr
 
@@ -78,6 +79,7 @@ enum class MapFeature(private val labelDe: String, private val labelEn: String, 
     TRACK("Spur", "Track", true),
     ENDS("Start und Ziel", "Start and finish", true),
     KM("Kilometermarken", "Kilometre marks", false),
+    SUMMIT("Höchster Punkt", "Highest point", true),
     POINTS("Einzelne GPS-Punkte (weit hineingezoomt)", "Single GPS fixes (zoomed far in)", true),
     SCALE("Maßstab", "Scale bar", true),
     ;
@@ -297,6 +299,45 @@ class Settings(context: Context) {
         val goal = steps.coerceIn(1_000, 100_000)
         prefs.edit().putInt("stepGoal", goal).apply()
         _stepGoal.value = goal
+    }
+
+    /** Die Einstellungen für das Backup. Ohne Zugangsdaten und ohne das, was nur dieses Gerät betrifft. */
+    fun export(): JSONObject = JSONObject().apply {
+        val look = mapLook.value
+        put("mapStyle", look.style.name)
+        for (overlay in MapOverlay.entries) put("mapOverlay.${overlay.name}", overlay in look.overlays)
+        put("mapDetail", look.detail)
+        for (feature in MapFeature.entries) put("mapFeature.${feature.name}", feature in look.features)
+        put("publish", publish.value).put("placeLookup", placeLookup.value).put("placeServer", placeServer.value)
+        put("health", health.value).put("setClock", setClock.value).put("gnss", gnss.value).put("sleep", sleep.value)
+        put("speedSmooth", speedSmooth.value).put("sleepGoal", sleepGoal.value).put("stepGoal", stepGoal.value)
+        put("shareFigures", ShareFigure.entries.filter { it in shareFigures.value }.joinToString(" ") { it.name })
+        put("sharePrivacy", sharePrivacy.value).put("shareMark", shareMark.value)
+        put("shareTintColor", shareTint.value.first).put("shareTintPercent", shareTint.value.second)
+    }
+
+    /** Übernimmt, was [export] geschrieben hat; was fehlt oder unbekannt ist, bleibt wie es ist. */
+    fun restore(from: JSONObject) {
+        fun on(key: String, set: (Boolean) -> Unit) { if (from.has(key)) set(from.getBoolean(key)) }
+        fun number(key: String, set: (Int) -> Unit) { if (from.has(key)) set(from.getInt(key)) }
+        MapStyle.entries.firstOrNull { it.name == from.optString("mapStyle") }?.let { setMapStyle(it) }
+        for (overlay in MapOverlay.entries) on("mapOverlay.${overlay.name}") { setMapOverlay(overlay, it) }
+        number("mapDetail", ::setMapDetail)
+        for (feature in MapFeature.entries) on("mapFeature.${feature.name}") { setMapFeature(feature, it) }
+        on("publish", ::setPublish)
+        on("placeLookup", ::setPlaceLookup)
+        if (from.has("placeServer")) setPlaceServer(from.getString("placeServer"))
+        on("health", ::setHealth)
+        on("setClock", ::setSetClock)
+        on("gnss", ::setGnss)
+        on("sleep", ::setSleep)
+        on("speedSmooth", ::setSpeedSmooth)
+        number("sleepGoal", ::setSleepGoal)
+        number("stepGoal", ::setStepGoal)
+        if (from.has("shareFigures")) from.getString("shareFigures").split(" ").let { names -> setShareFigures(ShareFigure.entries.filter { it.name in names }.toSet()) }
+        number("sharePrivacy", ::setSharePrivacy)
+        on("shareMark", ::setShareMark)
+        if (from.has("shareTintColor")) setShareTint(from.getInt("shareTintColor"), from.optInt("shareTintPercent"))
     }
 
     companion object {

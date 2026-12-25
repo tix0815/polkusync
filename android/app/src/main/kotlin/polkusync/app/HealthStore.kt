@@ -171,6 +171,35 @@ class HealthStore(context: Context) {
     }
 
     /**
+     * Nimmt eine Datei dieses Speichers aus einem Backup auf. Was hier schon steht, geht vor: Es ist
+     * vom selben Tag oder neuer. true, wenn etwas dazukam.
+     */
+    suspend fun restore(name: String, data: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            loaded()
+            fun parts(size: Int) = List(data.size / size) { data.copyOfRange(it * size, (it + 1) * size) }
+            val byWatch = !name.contains("-import.")
+            val now = if (byWatch) watch!! else imported!!
+            val next = when (name) {
+                activityFile.name, activityImportFile.name -> HealthData(mergeActivity(parts(ACTIVITY_RECORD_SIZE).map { ActivityRecord(it) }, now.activity), now.recovery, now.sleep)
+                recoveryFile.name, recoveryImportFile.name -> HealthData(now.activity, mergeRecovery(parts(RECOVERY_RECORD_SIZE).map { RecoveryRecord(it) }, now.recovery), now.sleep)
+                sleepFile.name, sleepImportFile.name -> HealthData(now.activity, now.recovery, mergeSleep(decodeSleep(data), now.sleep))
+                else -> return@withLock false
+            }
+            val file = File(dir, name)
+            when {
+                next.activity.size > now.activity.size -> write(file, next.activity.map { it.raw })
+                next.recovery.size > now.recovery.size -> write(file, next.recovery.map { it.raw })
+                next.sleep.size > now.sleep.size -> write(file, sleepFile(next.sleep))
+                else -> return@withLock false
+            }
+            if (byWatch) watch = next else imported = next
+            publish()
+            true
+        }
+    }
+
+    /**
      * Nimmt importierte Sätze auf. Sie stehen neben denen der Uhr und treten hinter sie zurück;
      * derselbe Import noch einmal ändert nichts. Neu ist, was danach zu sehen ist und vorher nicht war.
      */

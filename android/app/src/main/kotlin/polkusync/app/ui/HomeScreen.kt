@@ -91,12 +91,14 @@ fun HomeScreen(
     onImport: () -> Unit,
     onTour: (List<String>) -> Unit,
     onPhotos: () -> Unit,
+    onBackup: () -> Unit,
 ) {
     var calendar by rememberSaveable { mutableStateOf(false) }
     val names by App.instance.names.names.collectAsState()
     val photos by App.instance.photos.photos.collectAsState()
     val photosOf = remember(photos, summaries) { summaries.orEmpty().associate { s -> s.id to photos.filter { it.belongsTo(s.startMs) } } }
     val loose = remember(photos, summaries) { unassigned(photos, summaries.orEmpty()) }
+    val backups = App.instance.backups.map { it to it.status.collectAsState().value }
     val waiting = remember(photos, summaries) { toReview(photos, summaries.orEmpty()) }
     // Mehrfachauswahl: mehrere Tage als eine Tour exportieren.
     var selecting by rememberSaveable { mutableStateOf(false) }
@@ -144,9 +146,7 @@ fun HomeScreen(
                     navigationIcon = { IconButton(onClick = { endSelection() }) { Icon(AppIcons.Close, tr("Auswahl beenden", "End selection")) } },
                     actions = {
                         TextButton(onClick = { onTour(selectedIds) }, enabled = selectedIds.isNotEmpty()) {
-                            Icon(AppIcons.Share, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("Als Tour exportieren", "Export as tour"))
+                            Text(tr("Als Tour ansehen", "View as tour"))
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -186,7 +186,7 @@ fun HomeScreen(
             summaries == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            all.isEmpty() -> EmptyState(Modifier.padding(padding), sync, onSync, onShowSync, onImport)
+            all.isEmpty() -> EmptyState(Modifier.padding(padding), sync, onSync, onShowSync, onImport, onBackup)
             else -> LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(bottom = 24.dp),
@@ -203,6 +203,28 @@ fun HomeScreen(
                         onGroups = { next -> groupNames = next.map { it.name } },
                         onYear = { year = it },
                     )
+                }
+                if (!selecting) {
+                    for ((store, backupStatus) in backups) {
+                    val overdue = store.overdueDays()
+                    if (backupStatus.needsUser || overdue != null) {
+                        item(key = "backup-${store.kind}") {
+                            Surface(
+                                onClick = onBackup, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (backupStatus.needsUser) tr("Backup braucht dich: ${backupStatus.error}", "Backup needs you: ${backupStatus.error}")
+                                        else tr("Seit $overdue Tagen kein Backup", "No backup for $overdue days"),
+                                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Icon(AppIcons.ChevronRight, null)
+                                }
+                            }
+                        }
+                    }
+                    }
                 }
                 if (waiting > 0 && !selecting) {
                     item(key = "photos") {
@@ -272,7 +294,7 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun EmptyState(modifier: Modifier, sync: SyncSnapshot, onSync: () -> Unit, onShowSync: () -> Unit, onImport: () -> Unit) {
+private fun EmptyState(modifier: Modifier, sync: SyncSnapshot, onSync: () -> Unit, onShowSync: () -> Unit, onImport: () -> Unit, onBackup: () -> Unit) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -308,6 +330,7 @@ private fun EmptyState(modifier: Modifier, sync: SyncSnapshot, onSync: () -> Uni
             Spacer(Modifier.width(8.dp))
             Text(tr("Dateien importieren (FIT, ZIP)", "Import files (FIT, ZIP)"))
         }
+        TextButton(onClick = onBackup) { Text(tr("Aus Backup wiederherstellen", "Restore from backup")) }
     }
 }
 

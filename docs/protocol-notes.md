@@ -752,6 +752,16 @@ Hand. Nutzungsregeln des öffentlichen Servers: CLAUDE.md, Abschnitt Regeln.
   Überlagerungen dabei an waren, ist nicht festgehalten; selbst gesehen sind
   sie nur im Emulator.
 
+### „Notify-Abo: keine Bestätigung“ an einer zweiten 9 Baro (2026-12-25) – von einem Nutzer berichtet
+
+- Version 0.4.1 an einer anderen Suunto 9 Baro mit einem anderen Handy: Die
+  Uhr wurde gefunden und galt als gekoppelt, bestätigte das Abonnieren der
+  Benachrichtigungen aber nicht. Nach neuem Koppeln lief alles.
+- **[ANNAHME]** Uhr und Handy hatten verschiedene Kopplungsschlüssel. Ein
+  Protokoll davon gibt es nicht. Die App rät in diesem Fall jetzt zuerst zum
+  neuen Koppeln, danach dazu, der Suunto-App die Berechtigung „Geräte in der
+  Nähe“ zu nehmen.
+
 ## 11. Gesundheitsdaten (2026-12-24)
 
 Der Nutzer will die Gesundheitsfunktionen in der App (Schlaf, Tagesaktivität,

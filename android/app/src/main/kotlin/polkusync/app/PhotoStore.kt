@@ -104,18 +104,32 @@ class PhotoStore(private val context: Context) {
         }
     }
 
+    /** Nimmt die Liste aus einem Backup auf, wenn die Bilder dazu schon da sind. Vorhandene Einträge bleiben. */
+    suspend fun restore(text: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val known = _photos.value.map { it.id }.toSet()
+            val fresh = parse(text).filter { it.id !in known }
+            if (fresh.isNotEmpty()) write(_photos.value + fresh)
+            fresh.isNotEmpty()
+        }
+    }
+
+    private fun parse(text: String): List<Photo> {
+        val array = JSONArray(text)
+        fun JSONObject.time(key: String) = if (has(key)) getLong(key) else null
+        return List(array.length()) { i ->
+            val o = array.getJSONObject(i)
+            Photo(
+                o.getString("id"), o.getString("extension"), o.getString("name"),
+                o.time("time"), o.time("near"), o.time("start"), o.optBoolean("aside"), o.optBoolean("unchecked"),
+            )
+        }.filter { photo -> (photo.id + photo.extension).all { it.isLetterOrDigit() } && file(photo).exists() }
+    }
+
     private fun readIndex(): List<Photo> {
         if (!indexFile.exists()) return emptyList()
         return try {
-            val array = JSONArray(indexFile.readText())
-            fun JSONObject.time(key: String) = if (has(key)) getLong(key) else null
-            List(array.length()) { i ->
-                val o = array.getJSONObject(i)
-                Photo(
-                    o.getString("id"), o.getString("extension"), o.getString("name"),
-                    o.time("time"), o.time("near"), o.time("start"), o.optBoolean("aside"), o.optBoolean("unchecked"),
-                )
-            }.filter { file(it).exists() }
+            parse(indexFile.readText())
         } catch (error: Exception) {
             // Die Bilder selbst sind noch da; die unlesbare Liste bleibt zum Nachsehen liegen.
             Log.e("PolkuSync", "photos.json unlesbar", error)

@@ -21,6 +21,8 @@ owner and is used here only to say which watch this works with.
 | `android/` | The Android app (Kotlin, Jetpack Compose). Module `core` is plain Kotlin (protocol, decoders, export); module `app` adds Bluetooth, storage and the interface. |
 | `src/suunto/` | The same protocol as a command-line tool for macOS (Python, `bleak`). It is the reference: format changes go here first. |
 | `docs/protocol-notes.md` | Everything known about the protocol and what was verified on a real watch (German). |
+| `docs/backup-format.md` | The backup format, so that the data stays readable without the app. |
+| `tools/restore_backup.py` | Restores a backup on a computer, encrypted or not, without the app. |
 | `docs/feature-inventory.md` | What the vendor app can do, and what is in scope here (German). |
 
 ## The app
@@ -39,7 +41,18 @@ owner and is used here only to say which watch this works with.
 - Export as GPX, KML, KMZ, GeoJSON, TCX, CSV, JSON or FIT: a section only,
   a privacy zone around start and finish, simplification (Douglas-Peucker),
   markers (start, finish, kilometres, highest point, pauses).
-- Several days as one tour in a single file, with a marker per day.
+- Full-screen map that you can trace with a chart below it, or play along the
+  track.
+- Several days as one tour, viewed and analysed like a single workout: one map
+  and one set of charts, kilometres counted through all stages, highest point,
+  totals, and each stage on its own with a tap. Export in a single file, with a
+  marker per day.
+- Automatic backup of everything in the app (workouts, health, photos, names,
+  settings) to a folder on the device, to your own server or NAS over SFTP, or
+  both: after every sync and import, when the app is opened, and daily or
+  weekly; over Wi-Fi only or mobile data too. Every run compares what is really
+  there and sends what is missing. Nothing in the backup is deleted or
+  overwritten. Optional encryption (AES-256-GCM); restores on an empty phone.
 - Every stage carries the place names of its start and finish and can be
   given a name of its own.
 - Import of FIT files (single, several, or a ZIP).
@@ -81,7 +94,7 @@ owner and is used here only to say which watch this works with.
 
 ### Network access
 
-The app goes online for three things only, all optional:
+The app goes online for four things only, all optional:
 
 - map tiles (cached on the device for 30 days, only for the area on screen,
   two requests at a time): the base maps from tile.openstreetmap.org,
@@ -98,9 +111,16 @@ The app goes online for three things only, all optional:
   (devices.suunto-operations.com), the same one the vendor app fetches, only
   when the watch reports that its data is older than three days. The request
   carries no account, no key and nothing about you, the watch or your
-  workouts; the server sees your IP address like any other.
+  workouts; the server sees your IP address like any other;
+- the backup, off until you set it up: only to the SFTP server you enter. The
+  app shows the server's key fingerprint before it sends the password and
+  refuses to continue if the key changes later.
 
 ### Status
+
+The latest release is 0.4.1; backup and the tour view are newer than that and
+have so far run in the emulator only, the backup against a test server, not yet
+against a real NAS.
 
 Version 0.4.1. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
 (Android 17), including in the background with the screen locked; the files

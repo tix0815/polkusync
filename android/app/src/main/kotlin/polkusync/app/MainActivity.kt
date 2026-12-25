@@ -21,6 +21,11 @@ class MainActivity : ComponentActivity() {
         setContent { AppTheme { AppRoot(incoming) } }
     }
 
+    override fun onStart() {
+        super.onStart()
+        BackupScheduler.onAppOpened(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         take(intent)

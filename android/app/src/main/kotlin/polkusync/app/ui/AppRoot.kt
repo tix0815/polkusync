@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import polkusync.app.App
+import polkusync.app.BackupScheduler
 import polkusync.app.ImportOutcome
 import polkusync.app.ImportReport
 import polkusync.app.SyncMode
@@ -99,6 +100,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
     var tourIds by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var shownTour by rememberSaveable { mutableStateOf<List<String>?>(null) } // bleibt während der Ausblend-Animation
     var showPhotos by rememberSaveable { mutableStateOf(false) }
+    var showBackup by rememberSaveable { mutableStateOf(false) }
     val photos by app.photos.photos.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var importing by remember { mutableStateOf<String?>(null) }
@@ -116,6 +118,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
             val result = app.importer.import(uris) { importing = it }
             importing = null
             report = result
+            BackupScheduler.requestAll(context)
         }
     }
 
@@ -194,6 +197,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
                                 tourIds = ids
                             },
                             onPhotos = { showPhotos = true },
+                            onBackup = { showBackup = true },
                         )
                     }
                 }
@@ -216,7 +220,7 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
         ) {
             SettingsScreen(
                 sync = sync, onBack = { showSettings = false }, onSync = { requestSync() }, onVerify = { requestSync(SyncMode.VERIFY) }, onGnss = { requestSync(SyncMode.GNSS) },
-                onShowSync = { showSync = true }, onImport = pickFiles,
+                onShowSync = { showSync = true }, onImport = pickFiles, onBackup = { showBackup = true },
             )
         }
         AnimatedVisibility(
@@ -240,6 +244,14 @@ fun AppRoot(incoming: MutableStateFlow<List<Uri>>) {
         ) {
             BackHandler { showPhotos = false }
             PhotosScreen(onBack = { showPhotos = false })
+        }
+        AnimatedVisibility(
+            visible = showBackup,
+            enter = slideInHorizontally { it / 4 } + fadeIn(),
+            exit = slideOutHorizontally { it / 4 } + fadeOut(),
+        ) {
+            BackHandler { showBackup = false }
+            BackupScreen(onBack = { showBackup = false })
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }

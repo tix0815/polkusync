@@ -3,6 +3,8 @@ package polkusync.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextMeasurer
@@ -40,6 +43,7 @@ import polkusync.app.TileSource
 import polkusync.app.TileStore
 import polkusync.core.Metric
 import polkusync.core.Session
+import polkusync.core.summitOf
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -88,6 +92,24 @@ class MapCamera {
     /** Die Welt ist 256 * 2^zoom Bildschirmpixel breit. */
     var zoom by mutableDoubleStateOf(2.0)
     var fitted = false
+
+    /** Worauf [fitted] = false die Karte einpasst; null: die ganze Spur. */
+    var target: Projected? = null
+
+    /** Größe der Karte, vom Zeichnen gesetzt. */
+    var width = 0f
+    var height = 0f
+
+    /** Schiebt die Karte nach, wenn dieser Ort dem Rand zu nahe kommt. */
+    fun follow(lat: Double, lon: Double) {
+        if (!fitted || width <= 0f || height <= 0f) return
+        val dx = (worldX(lon) - centerX) * scale
+        val dy = (worldY(lat) - centerY) * scale
+        val roomX = width * 0.32
+        val roomY = height * 0.32
+        if (abs(dx) > roomX) centerX = (centerX + (dx - dx.coerceIn(-roomX, roomX)) / scale).coerceIn(0.0, 1.0)
+        if (abs(dy) > roomY) centerY = (centerY + (dy - dy.coerceIn(-roomY, roomY)) / scale).coerceIn(0.0, 1.0)
+    }
 
     val scale: Double get() = 256.0 * 2.0.pow(zoom)
 
@@ -145,6 +167,9 @@ private val TRACK = Color(0xFF257DE0)
 private val TRACK_FADED = Color(0xFF7FA3CC)
 private val NO_VALUE = Color(0xFF8A8A8A)
 
+/** Eine Etappe in der gemeinsamen Spur einer Tour: ab welchem Fix, in welcher Farbe, mit welcher Nummer. */
+class StageMark(val firstFix: Int, val color: Color, val label: String)
+
 @Composable
 fun TrackMap(
     session: Session,
@@ -157,10 +182,20 @@ fun TrackMap(
     focus: LongRange?,
     onPick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** Die Etappen einer Tour; leer bei einer einzelnen Aufzeichnung. */
+    stages: List<StageMark> = emptyList(),
 ) {
     val style = look.style
     val kmMarks = look.shows(MapFeature.KM)
     val marks = remember(session, kmMarks) { if (kmMarks) kilometerMarks(session) else emptyList() }
+    val summit = remember(session) {
+        summitOf(session)?.let { (time, height) -> session.positionAt(time)?.let { MapMark(worldX(it.second), worldY(it.first), "${number(height)} m") } }
+    }
+    val stageOf = remember(session, stages) {
+        if (stages.isEmpty()) null else IntArray(session.fixes.size).also { of ->
+            for ((k, stage) in stages.withIndex()) of.fill(k, stage.firstFix, stages.getOrNull(k + 1)?.firstFix ?: of.size)
+        }
+    }
     val tiles = App.instance.tiles
     val generation by tiles.generation.collectAsState()
     val viz = LocalViz.current
@@ -170,9 +205,9 @@ fun TrackMap(
     val casing = if (style.url == null && viz.dark) Color(0xFF000000) else Color.White
     val ink = if (style.url == null && viz.dark) viz.text else Color(0xFF191919)
 
+    Box(modifier.clipToBounds()) {
     Canvas(
-        modifier
-            .clipToBounds()
+        Modifier.fillMaxSize().graphicsLayer()
             .pointerInput(track) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     if (zoom != 1f) camera.zoomBy(zoom, centroid, Size(size.width.toFloat(), size.height.toFloat()))
@@ -203,7 +238,9 @@ fun TrackMap(
                 )
             },
     ) {
-        if (!camera.fitted && track.x.isNotEmpty()) camera.fit(track, size.width, size.height, 36.dp.toPx())
+        camera.width = size.width
+        camera.height = size.height
+        if (!camera.fitted && track.x.isNotEmpty()) camera.fit(camera.target ?: track, size.width, size.height, 36.dp.toPx())
         if (generation < 0) return@Canvas // gelesen, damit neu gezeichnet wird, sobald eine Kachel eintrifft
         val scale = camera.scale
         val left = camera.centerX * scale - size.width / 2
@@ -226,6 +263,7 @@ fun TrackMap(
         // Verbindung über eine Pause hinweg: dünn und grau, damit man sieht, dass dort nichts aufgezeichnet ist.
         if (showTrack) for (s in 1 until starts.size) {
             val i = starts[s]
+            if (stageOf != null && stageOf[i] != stageOf[i - 1]) continue // zwischen zwei Etappen liegt kein Weg der Tour
             drawLine(NO_VALUE, Offset(sx(i - 1), sy(i - 1)), Offset(sx(i), sy(i)), strokeWidth = 1.5.dp.toPx())
         }
 
@@ -233,6 +271,7 @@ fun TrackMap(
         fun colorOf(i: Int): Color {
             val inFocus = focus == null || session.fixes.timeMs[i] in focus
             return when {
+                coloring == null && stageOf != null -> stages[stageOf[i]].color.let { if (inFocus) it else it.copy(alpha = 0.45f) }
                 coloring == null -> if (inFocus) TRACK else TRACK_FADED
                 coloring.levels[i] < 0 -> NO_VALUE
                 else -> viz.ramp[coloring.levels[i]].let { if (inFocus) it else it.copy(alpha = 0.45f) }
@@ -327,16 +366,59 @@ fun TrackMap(
             }
         }
 
-        cursorMs?.let { time ->
-            session.positionAt(time)?.let { (lat, lon) ->
-                val at = Offset((worldX(lon) * scale - left).toFloat(), (worldY(lat) * scale - top).toFloat())
-                drawCircle(Color(0x33000000), 13.dp.toPx(), at)
-                drawCircle(Color.White, 9.dp.toPx(), at)
-                drawCircle(Color(0xFFEC4647), 6.5.dp.toPx(), at)
+        if (summit != null && look.shows(MapFeature.SUMMIT)) {
+            val at = Offset((summit.x * scale - left).toFloat(), (summit.y * scale - top).toFloat())
+            val half = 8.dp.toPx()
+            val triangle = Path().apply {
+                moveTo(at.x, at.y - half * 1.1f); lineTo(at.x + half, at.y + half * 0.7f); lineTo(at.x - half, at.y + half * 0.7f); close()
             }
+            drawPath(triangle, casing, style = Stroke(4.dp.toPx(), join = StrokeJoin.Round))
+            drawPath(triangle, ink)
+            val text = measurer.measure(summit.label, TextStyle(fontSize = 11.sp, color = ink))
+            // Rechts am Rand liegen die Knöpfe der Karte: dort steht die Höhe links vom Zeichen.
+            val room = half + 7.dp.toPx()
+            val corner = Offset(if (at.x > size.width * 0.66f) at.x - room - text.size.width else at.x + room, at.y - text.size.height / 2f)
+            drawRoundRect(
+                casing.copy(alpha = 0.85f), Offset(corner.x - 3.dp.toPx(), corner.y), Size(text.size.width + 6.dp.toPx(), text.size.height.toFloat()),
+                androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+            )
+            drawText(text, topLeft = corner)
+        }
+
+        // Nummern der Etappen zuletzt: so überdeckt sie nichts.
+        if (stages.isNotEmpty() && look.shows(MapFeature.ENDS)) {
+            drawStageNumbers(measurer, stages.map { Triple(Offset(sx(it.firstFix), sy(it.firstFix)), it.color, it.label) }, casing)
         }
 
         if (look.shows(MapFeature.SCALE)) drawScaleBar(measurer, latitude(camera.centerY), scale, ink, casing)
+    }
+
+    // Der Cursor auf einer eigenen Ebene: Beim Ziehen im Diagramm wird nicht jedes Mal die ganze Spur neu gezeichnet.
+    val cursor = cursorMs?.let { session.positionAt(it) }
+    Canvas(Modifier.fillMaxSize()) {
+        val (lat, lon) = cursor ?: return@Canvas
+        val scale = camera.scale
+        val at = Offset(((worldX(lon) - camera.centerX) * scale + size.width / 2).toFloat(), ((worldY(lat) - camera.centerY) * scale + size.height / 2).toFloat())
+        drawCircle(Color(0x33000000), 13.dp.toPx(), at)
+        drawCircle(Color.White, 9.dp.toPx(), at)
+        drawCircle(Color(0xFFEC4647), 6.5.dp.toPx(), at)
+    }
+    }
+}
+
+/** Nummern am Anfang jeder Etappe. Beginnen zwei am selben Ort, rückt die spätere nach rechts daneben. */
+private fun DrawScope.drawStageNumbers(measurer: TextMeasurer, stages: List<Triple<Offset, Color, String>>, casing: Color) {
+    val style = TextStyle(fontSize = 11.sp, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    val placed = ArrayList<Offset>()
+    for ((start, color, label) in stages) {
+        val text = measurer.measure(label, style)
+        val r = max(10.dp.toPx(), text.size.width / 2f + 4.dp.toPx())
+        var at = start
+        while (placed.any { abs(it.x - at.x) < 2 * r && abs(it.y - at.y) < 2 * r }) at = Offset(at.x + 2 * r + 2.dp.toPx(), at.y)
+        placed.add(at)
+        drawCircle(casing, r + 2.dp.toPx(), at)
+        drawCircle(color, r, at)
+        drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f))
     }
 }
 
@@ -542,18 +624,12 @@ fun TourMap(lines: List<TourLine>, camera: MapCamera, look: MapLook, modifier: M
             drawCircle(casing, 8.dp.toPx(), at)
             drawCircle(ink, 6.dp.toPx(), at)
         }
-        val labelStyle = TextStyle(fontSize = 11.sp, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        val placed = ArrayList<Offset>()
-        if (ends) for (line in drawn) {
-            var at = Offset((line.track.x[0] * scale - left).toFloat(), (line.track.y[0] * scale - top).toFloat())
-            val text = measurer.measure(line.label, labelStyle)
-            val r = max(10.dp.toPx(), text.size.width / 2f + 4.dp.toPx())
-            // Beginnen zwei Etappen am selben Ort, rückt die spätere Nummer nach rechts daneben.
-            while (placed.any { abs(it.x - at.x) < 2 * r && abs(it.y - at.y) < 2 * r }) at = Offset(at.x + 2 * r + 2.dp.toPx(), at.y)
-            placed.add(at)
-            drawCircle(casing, r + 2.dp.toPx(), at)
-            drawCircle(line.color, r, at)
-            drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f))
+        if (ends) {
+            drawStageNumbers(
+                measurer,
+                drawn.map { Triple(Offset((it.track.x[0] * scale - left).toFloat(), (it.track.y[0] * scale - top).toFloat()), it.color, it.label) },
+                casing,
+            )
         }
         if (look.shows(MapFeature.SCALE)) drawScaleBar(measurer, latitude(camera.centerY), scale, ink, casing)
     }

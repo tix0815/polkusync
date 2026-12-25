@@ -1,5 +1,6 @@
 package polkusync.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -53,44 +54,138 @@ import polkusync.app.slug
 import polkusync.core.ExportFormat
 import polkusync.core.ExportTrack
 import polkusync.core.Exported
+import polkusync.core.JoinedTour
 import polkusync.core.Session
 import polkusync.core.StageNames
 import polkusync.core.Stat
 import polkusync.core.Tour
 import polkusync.core.TourOptions
 import polkusync.core.exportTour
+import polkusync.core.joinTour
 import polkusync.core.stageSummary
 import polkusync.core.tourName
 import polkusync.core.tourOf
 import polkusync.core.tr
 
-/** Mehrere Aufzeichnungen als eine Tour: Vorschau auf der Karte, Tage, Export in eine Datei. */
+/** Mehrere Aufzeichnungen als eine Tour: ansehen und auswerten wie ein einzelnes Workout, exportieren, als Bild teilen. */
 @Composable
 fun TourScreen(ids: List<String>, onBack: () -> Unit) {
-    val loaded by produceState<Result<List<Session>>?>(initialValue = null, ids) {
-        value = runCatching { ids.map { App.instance.library.load(it) }.sortedBy { it.startMs } }
+    val loaded by produceState<Result<Pair<List<Session>, JoinedTour?>>?>(initialValue = null, ids) {
+        value = runCatching {
+            val sessions = ids.map { App.instance.library.load(it) }.sortedBy { it.startMs }
+            sessions to withContext(Dispatchers.Default) { joinTour(sessions) }
+        }
     }
     var pictureTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var exporting by rememberSaveable { mutableStateOf(false) }
+
+    @Composable
+    fun bar(title: String, back: () -> Unit) = TopAppBar(
+        title = { Text(title) },
+        navigationIcon = { IconButton(onClick = back) { Icon(AppIcons.Back, tr("Zurück", "Back")) } },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+    )
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column {
-            TopAppBar(
-                title = { Text(tr("Tour exportieren", "Export tour")) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, tr("Zurück", "Back")) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-            val result = loaded
-            when {
-                result == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                result.isFailure -> Text(
+        val result = loaded
+        when {
+            result == null -> Column {
+                bar("Tour", onBack)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            result.isFailure -> Column {
+                bar("Tour", onBack)
+                Text(
                     tr("Die Aufzeichnungen lassen sich nicht lesen: ${result.exceptionOrNull()?.message}", "The recordings cannot be read: ${result.exceptionOrNull()?.message}"),
                     Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error,
                 )
-                else -> TourContent(result.getOrThrow(), onPicture = { pictureTitle = it })
+            }
+            else -> {
+                val (sessions, tour) = result.getOrThrow()
+                if (tour != null) TourView(tour, sessions, onBack, onExport = { exporting = true }, onPicture = { pictureTitle = it })
+                // Ohne jede GPS-Spur gibt es nichts anzusehen: dann wie bisher nur die Liste.
+                if (tour == null || exporting) {
+                    val back = { if (tour == null) onBack() else exporting = false }
+                    BackHandler(onBack = back)
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Column {
+                            bar(tr("Tour exportieren", "Export tour"), back)
+                            TourContent(sessions, onPicture = { pictureTitle = it })
+                        }
+                    }
+                }
+                pictureTitle?.let { ShareScreen(sessions, it, trip = true, onBack = { pictureTitle = null }) }
             }
         }
-        val sessions = loaded?.getOrNull()
-        val title = pictureTitle
-        if (sessions != null && title != null) ShareScreen(sessions, title, trip = true, onBack = { pictureTitle = null })
+    }
+}
+
+@Composable
+private fun TourView(tour: JoinedTour, sessions: List<Session>, onBack: () -> Unit, onExport: () -> Unit, onPicture: (String) -> Unit) {
+    val analysis = rememberAnalysis(tour.session, tour)
+    val names by App.instance.names.names.collectAsState()
+    val days = tour.stages.last().day
+    Column(Modifier.fillMaxSize()) {
+        if (!analysis.fullscreen) TopAppBar(
+            title = {
+                Column {
+                    val name = tourName(sessions, names)
+                    Text(if (" · " in name) name.substringBeforeLast(" · ") else name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(
+                            name.substringAfterLast(" · ", "").ifEmpty { null },
+                            if (days == 1) tr("1 Tag", "1 day") else tr("$days Tage", "$days days"),
+                            if (tour.stages.size == 1) tr("1 Etappe", "1 stage") else tr("${tour.stages.size} Etappen", "${tour.stages.size} stages"),
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, tr("Zurück", "Back")) } },
+            actions = {
+                IconButton(onClick = {
+                    val ends = listOfNotNull(names[sessions.first().id]?.start, names[sessions.last().id]?.end).distinct()
+                    onPicture(ends.joinToString(" – ").ifEmpty { tr("Unsere Reise", "Our trip") })
+                }) { Icon(AppIcons.Picture, tr("Reise als Bild teilen", "Share trip as picture")) }
+                IconButton(onClick = onExport) { Icon(AppIcons.Share, tr("Tour exportieren", "Export tour")) }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        )
+        TrackAnalysis(analysis) {
+            Card(tr("Etappen", "Stages")) {
+                for ((i, stage) in tour.stages.withIndex()) {
+                    val session = stage.session
+                    val own = names[session.id] ?: StageNames.NONE
+                    val shown = analysis.zoomed && analysis.camera.target != null && analysis.rangeFrom >= stage.fromMs - 1000 && analysis.rangeTo <= stage.toMs + 1000
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .clickable { analysis.show(if (shown) null else stage) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(STAGE_COLORS[i % STAGE_COLORS.size]), contentAlignment = Alignment.Center) {
+                            Text("${stage.day}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(own.title(session.sport.label), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${dayShort(local(session.startMs, session.utcOffsetMin))} · ${stageSummary(session)}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    listOfNotNull(
+                        tr("Antippen zeigt nur diese Etappe, noch einmal die ganze Tour.", "Tap to show only this stage, tap again for the whole tour."),
+                        if (tour.left.isEmpty()) null else tr("Ohne GPS-Spur und deshalb nicht dabei: ${tour.left.size}.", "Left out because they have no GPS track: ${tour.left.size}."),
+                    ).joinToString(" "),
+                    Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

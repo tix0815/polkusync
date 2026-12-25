@@ -30,7 +30,8 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   eigenen Namen bekommen.
 - Netz: Die App darf nur für Kartenkacheln und für die Ortsnamen von Start und
   Ziel ins Netz (Rückwärtssuche bei Nominatim/OpenStreetMap, abschaltbar),
-  seit 2026-12-24 dazu für die GPS-Hilfsdaten (siehe unten).
+  seit 2026-12-24 dazu für die GPS-Hilfsdaten und seit 2026-12-25 für das
+  Backup auf den Server des Nutzers (siehe unten).
 - Gesundheit (Nutzer, 2026-12-24): Die App soll auch die Gesundheitsfunktionen
   bekommen: Schlaf, Tagesaktivität, Puls und Erholung mit Historie, Diagrammen
   und Auswertungen; Vorbilder Garmin und Suunto-App. Schlaf ist ausdrücklich
@@ -69,6 +70,16 @@ Umfang (vom Nutzer festgelegt, 2026-12-23, zuletzt am Abend erweitert):
   über `.git/info/exclude` ausgenommen): nie veröffentlichen. Bilder, die
   dauerhaft zu einer Aktivität gehören, sind seit dem Abend desselben Tages
   gebaut (siehe Stand).
+- Backup (Nutzer, 2026-12-25): automatisch und regelmäßig, damit man unterwegs
+  das Handy verlieren kann; wählbar in einen Ordner auf dem Gerät und/oder per
+  SFTP auf einen eigenen Server (Anlass: Synology-NAS des Bekannten); nur WLAN
+  oder auch mobil; nach jedem Import und bei jedem App-Start prüfen, ob das
+  Backup aktuell ist. Google Drive ist angefragt, nicht entschieden. Gebaut am
+  selben Tag (siehe Stand).
+- Tour ansehen (Nutzer, 2026-12-25): eine Tour nicht nur exportieren, sondern
+  wie eine einzelne Etappe ansehen und auswerten: Karte, Vollbild zum
+  Nachverfolgen, Kilometermarken und höchster Punkt über die ganze Tour.
+  Gebaut am selben Tag (siehe Stand).
 - Andere Uhren (Nutzer, 2026-12-24): Ein Bekannter des Nutzers hat ebenfalls
   eine 9 Baro und soll die App bekommen. Ein neueres, kleineres
   Schwestermodell ist im Haushalt, aber noch nie probiert ("später"); die
@@ -341,6 +352,33 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
 - Version 0.4.1 (2026-12-24, abends, GitHub-Release `v0.4.1`, versionCode 5):
   wartet nach dem Schreiben der GPS-Hilfsdaten auf den Stand der Uhr, liest
   ihn bei jedem Abruf, Erneuern von sich aus an. Sonst wie 0.4.
+- Backup (2026-12-25, Arbeitsstand nach 0.4.1): core/Backup.kt (Format,
+  Beschreibung in docs/backup-format.md), core/Sftp.kt (JSch),
+  app/FolderStore.kt (Ordner über die Dateiauswahl von Android),
+  app/BackupStore.kt (je Ziel ein Objekt: `BackupKind.SERVER`, `FOLDER`),
+  app/BackupWork.kt (WorkManager), ui/BackupScreen.kt. Gesichert werden
+  Rohdaten, Exporte, Importe, Gesundheit, Fotos, Routen, Namen und
+  Einstellungen. Im Backup wird nichts Gültiges überschrieben oder gelöscht.
+  Verschlüsselung wählbar (AES-256-GCM). Der Server-Schlüssel wird beim
+  Einrichten bestätigt; ändert er sich, sendet die App nichts.
+  `tools/restore_backup.py` stellt ohne die App wieder her. Wer das Format
+  ändert, ändert Kotlin, Skript und Beschreibung zusammen. Geprüft im
+  Emulator gegen einen Test-Server auf dem Mac: 244 Dateien (61 MB) in beide
+  Ziele, bytegleich zurück mit dem Skript und in der App nach dem Löschen aller
+  App-Daten; Abbruch mitten im Hochladen, auf dem Ziel
+  gelöschte Dateien, falsches Passwort, fremder Server-Schlüssel. **Nicht
+  geprüft: ein echtes NAS, das Handy, der Wechsel WLAN/mobil, der tägliche
+  Plan und die Warnung nach Tagen ohne Backup, eine SD-Karte.** Der Test
+  gegen einen echten Server läuft mit `POLKUSYNC_SFTP=host:port:user:pw:ordner`.
+- Tour-Ansicht (2026-12-25, Arbeitsstand nach 0.4.1): core/TourSession.kt fügt
+  die Etappen zu einer `Session` zusammen (Zeitachse zusammengeschoben,
+  Distanz durchgezählt, Kennzahlen aus denen der Etappen); `TrackAnalysis` in
+  ui/DetailScreen.kt zeigt damit Workout und Tour gleich. Dazu für beide:
+  Vollbildkarte mit Diagramm zum Nachfahren und Mitlaufen, die Karte folgt dem
+  Cursor, Gipfelmarke (Schalter in den Kartenebenen). Etappen ohne GPS-Spur
+  fehlen in der Tour. Eine Tour wird nicht gespeichert, sie entsteht jedes Mal
+  aus der Auswahl. 134 Tests; im Emulator mit 2 und gut 30 Etappen angesehen,
+  nicht am Handy.
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
@@ -478,6 +516,9 @@ Alle Schritte erledigt (2026-12-23). Aufruf: `uv run suunto <befehl>`.
   Nutzer es in den Einstellungen von Hand auslöst (Knopf "Jetzt erneuern",
   Nutzer, 2026-12-24), und abschaltbar. Der fest in die Suunto-App
   eingebaute Schlüssel der Referenz wird nicht übernommen.
+- Vierter Netzzugriff (Nutzer, 2026-12-25: "ja"): das Backup per SFTP, nur zu
+  dem Server, den der Nutzer selbst einträgt, von sich aus aus. Kein anderes
+  Ziel ohne neue Zusage.
 - Kartenserver (Bedingungen am 2026-12-23 gelesen, vor jeder Änderung neu
   lesen): tile.openstreetmap.org
   (https://operations.osmfoundation.org/policies/tiles/: eigener User-Agent,

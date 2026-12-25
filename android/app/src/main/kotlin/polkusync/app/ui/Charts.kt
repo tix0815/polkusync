@@ -1,5 +1,7 @@
 package polkusync.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -167,6 +169,13 @@ private fun firstIndexAtOrAfter(x: FloatArray, value: Float): Int {
     return low
 }
 
+/** Der Maßstab, in dem ein Feld zuletzt gezeichnet wurde; der Cursor darüber braucht ihn. */
+private class ChartFrame {
+    var low = 0f
+    var high = 1f
+    var values: FloatArray? = null
+}
+
 @Composable
 fun ChartStack(
     session: Session,
@@ -182,6 +191,8 @@ fun ChartStack(
     modifier: Modifier = Modifier,
     /** Das Tempo bereinigt zeichnen: ohne Stand und mit begrenzter Steigung (core/SpeedCurve.kt). */
     smoothSpeed: Boolean = false,
+    /** Zeiten, an denen eine neue Etappe beginnt: dort steht eine senkrechte Linie. */
+    boundaries: List<Long> = emptyList(),
 ) {
     val viz = LocalViz.current
     val measurer = rememberTextMeasurer()
@@ -276,7 +287,10 @@ fun ChartStack(
                     )
                 }
             }
-            Canvas(Modifier.fillMaxWidth().height(if (metric == Metric.ALTITUDE) 132.dp else 104.dp)) {
+            val frame = remember(data) { ChartFrame() }
+            Box(Modifier.fillMaxWidth().height(if (metric == Metric.ALTITUDE) 132.dp else 104.dp)) {
+            // Eigene Ebene: Bewegt sich nur der Cursor, wird die Linie nicht neu gezeichnet.
+            Canvas(Modifier.fillMaxSize().graphicsLayer()) {
                 val w = size.width
                 val h = size.height
                 val pad = 6.dp.toPx()
@@ -302,6 +316,9 @@ fun ChartStack(
                 val step = niceStep(max((hi - lo).toDouble(), 10.0.pow(-metric.digits) * 4), 3)
                 val axisLo = (floor(lo / step) * step).toFloat()
                 val axisHi = max((ceil(hi / step) * step).toFloat(), axisLo + step.toFloat())
+                frame.low = axisLo
+                frame.high = axisHi
+                frame.values = ys
                 fun px(x: Float) = (x - from) / span * w
                 fun py(y: Float) = h - pad - (y - axisLo) / (axisHi - axisLo) * (h - 2 * pad)
 
@@ -318,6 +335,11 @@ fun ChartStack(
                     val a = px((stop.startMs - session.startMs) / 1000f).coerceIn(0f, w)
                     val b = px((stop.endMs - session.startMs) / 1000f).coerceIn(0f, w)
                     if (b > a) drawRect(color.copy(alpha = 0.10f), Offset(a, 0f), Size(b - a, h))
+                }
+
+                for (time in boundaries) {
+                    val at = if (axis == Axis.TIME) (time - session.startMs) / 1000f else session.distanceAt(time)?.toFloat() ?: continue
+                    if (at > from && at < window.to) drawLine(viz.axis, Offset(px(at), 0f), Offset(px(at), h), strokeWidth = 1.dp.toPx())
                 }
 
                 // Gitter; die Achsenwerte kommen zum Schluss über die Linie
@@ -398,19 +420,18 @@ fun ChartStack(
                     drawRect(viz.surface.copy(alpha = 0.75f), at, Size(label.size.width + 4.dp.toPx(), label.size.height.toFloat()))
                     drawText(label, topLeft = Offset(at.x + 2.dp.toPx(), at.y))
                 }
-
-                // Cursor
-                if (cursorX != null && cursorX >= from && cursorX <= window.to) {
-                    val x = px(cursorX)
-                    drawLine(viz.textSecondary, Offset(x, 0f), Offset(x, h), strokeWidth = 1.dp.toPx())
-                    // Der Punkt sitzt auf der gezeichneten Linie; die Zahl im Kopf bleibt der Wert des Geräts.
-                    val dot = if (smooth) lineAt(data, ys, cursorX) else atCursor?.toFloat()
-                    if (dot != null) {
-                        val y = py(dot)
-                        drawCircle(viz.surface, 6.dp.toPx(), Offset(x, y))
-                        drawCircle(color, 4.dp.toPx(), Offset(x, y))
-                    }
-                }
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                if (cursorX == null || cursorX < window.from || cursorX > window.to) return@Canvas
+                val x = (cursorX - window.from) / max(window.span, 1e-6f) * size.width
+                drawLine(viz.textSecondary, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                // Der Punkt sitzt auf der gezeichneten Linie; die Zahl im Kopf bleibt der Wert des Geräts.
+                val dot = (if (smooth) lineAt(data, frame.values ?: data.y, cursorX) else atCursor?.toFloat()) ?: return@Canvas
+                val pad = 6.dp.toPx()
+                val y = size.height - pad - (dot - frame.low) / (frame.high - frame.low) * (size.height - 2 * pad)
+                drawCircle(viz.surface, 6.dp.toPx(), Offset(x, y))
+                drawCircle(color, 4.dp.toPx(), Offset(x, y))
+            }
             }
         }
 

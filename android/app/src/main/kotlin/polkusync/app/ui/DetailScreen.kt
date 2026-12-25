@@ -1,5 +1,14 @@
 package polkusync.app.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.withFrameNanos
+import polkusync.core.JoinedStage
+import polkusync.core.JoinedTour
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -124,46 +133,10 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
     val app = App.instance
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val viz = LocalViz.current
-    val look by app.settings.mapLook.collectAsState()
-    val speedSmooth by app.settings.speedSmooth.collectAsState()
     val start = local(session.startMs, session.utcOffsetMin)
     val hasTrack = session.fixes.size >= 2
 
-    val track = remember(session) { Projected(session) }
-    val camera = remember(session) { MapCamera() }
-    var cursorMs by remember(session) { mutableStateOf<Long?>(null) }
-
-    val totalDistance = remember(session) {
-        (session.distance?.values?.lastOrNull() ?: session.fixes.along.lastOrNull() ?: 0.0).toFloat()
-    }
-    val totalSeconds = (session.endMs - session.startMs) / 1000f
-    var axisName by rememberSaveable(session.id) { mutableStateOf(if (totalDistance > 10f) Axis.DISTANCE.name else Axis.TIME.name) }
-    val axis = Axis.valueOf(axisName)
-    val full = if (axis == Axis.DISTANCE) Window(0f, totalDistance) else Window(0f, maxOf(totalSeconds, 1f))
-    var window by remember(session, axis) { mutableStateOf(full) }
-    val zoomed = window != full
-
-    val available = remember(session) { Metric.entries.filter { it in session.channels } }
-    var selectedNames by rememberSaveable(session.id) {
-        mutableStateOf(listOf(Metric.ALTITUDE, Metric.HEART_RATE, Metric.SPEED).filter { it in session.channels }.map { it.name })
-    }
-    val selected = available.filter { it.name in selectedNames }
-
-    fun timeAt(x: Float): Long = when (axis) {
-        Axis.TIME -> session.startMs + (x * 1000).toLong()
-        Axis.DISTANCE -> session.timeAtDistance(x.toDouble()) ?: session.startMs
-    }
-    val rangeFrom = if (zoomed) timeAt(window.from) else session.startMs
-    val rangeTo = if (zoomed) timeAt(window.to) else session.endMs
-    val stats = remember(session, rangeFrom, rangeTo) { rangeStats(session, rangeFrom, rangeTo) }
-
-    var colorByName by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
-    val coloring = remember(session, colorByName) {
-        colorByName?.let { trackColoring(session, Metric.valueOf(it), viz.ramp.size) }
-    }
-    var mapFraction by rememberSaveable { mutableFloatStateOf(0.42f) }
-    var showLayers by remember { mutableStateOf(false) }
+    val analysis = rememberAnalysis(session)
     var showExport by remember { mutableStateOf(false) }
     var showPicture by rememberSaveable(session.id) { mutableStateOf(false) }
     val stored by app.photos.photos.collectAsState()
@@ -193,7 +166,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
     val pickPhotos = { addPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        if (!analysis.fullscreen) TopAppBar(
             title = {
                 // Antippen öffnet den Dialog für Name und Orte.
                 Column(Modifier.clickable { editNames = true }) {
@@ -224,115 +197,13 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
 
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val totalHeight = maxHeight
-            val totalPx = with(LocalDensity.current) { totalHeight.toPx() }
-            Column(Modifier.fillMaxSize()) {
-                if (hasTrack) {
-                    Box(Modifier.fillMaxWidth().height(totalHeight * mapFraction)) {
-                        TrackMap(
-                            session = session, track = track, camera = camera, look = look, coloring = coloring,
-                            cursorMs = cursorMs, focus = if (zoomed) rangeFrom..rangeTo else null,
-                            onPick = { cursorMs = it }, modifier = Modifier.fillMaxSize(),
-                        )
-                        MapControls(
-                            expanded = mapFraction > 0.6f,
-                            onLayers = { showLayers = true },
-                            onFit = { camera.fitted = false; camera.zoom += 0.0001 },
-                            onExpand = { mapFraction = if (mapFraction > 0.6f) 0.42f else 0.86f },
-                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                        )
-                        coloring?.let { ColorLegend(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
-                        MapAttribution(look, Modifier.align(Alignment.BottomEnd))
+        TrackAnalysis(analysis) {
+            if (photos.isNotEmpty()) {
+                Card(tr("Fotos", "Photos")) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (photo in photos) PhotoThumb(photo, 104.dp) { viewing = photo.id }
                     }
-                    // Griff: zieht die Grenze zwischen Karte und Auswertung.
-                    Box(
-                        Modifier.fillMaxWidth().height(22.dp)
-                            .draggable(
-                                orientation = Orientation.Vertical,
-                                state = rememberDraggableState { delta -> mapFraction = (mapFraction + delta / totalPx).coerceIn(0f, 0.9f) },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
-                    }
-                }
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
-                ) {
-                    KeyFigures(session)
-
-                    if (photos.isNotEmpty()) {
-                        Card(tr("Fotos", "Photos")) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (photo in photos) PhotoThumb(photo, 104.dp) { viewing = photo.id }
-                            }
-                            TextButton(onClick = pickPhotos) { Text(tr("Hinzufügen", "Add")) }
-                        }
-                    }
-
-                    if (available.isNotEmpty()) {
-                        Card(tr("Verlauf", "Charts")) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (totalDistance > 10f) {
-                                    SingleChoiceSegmentedButtonRow {
-                                        Axis.entries.forEachIndexed { index, option ->
-                                            SegmentedButton(
-                                                selected = axis == option, onClick = { axisName = option.name },
-                                                shape = SegmentedButtonDefaults.itemShape(index, Axis.entries.size),
-                                            ) { Text(option.label) }
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.weight(1f))
-                                if (zoomed) TextButton(onClick = { window = full }) { Text(tr("Ganze Strecke", "Whole track")) }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            // Eine Zeile zum Wischen: so bleiben die Diagramme ohne Rollen sichtbar.
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (metric in available) {
-                                    val on = metric.name in selectedNames
-                                    FilterChip(
-                                        selected = on,
-                                        onClick = { selectedNames = if (on) selectedNames - metric.name else selectedNames + metric.name },
-                                        label = { Text(metric.label) },
-                                    )
-                                }
-                            }
-                            Readout(session, cursorMs, zoomed, stats, onClear = { cursorMs = null })
-                            if (selected.isNotEmpty()) {
-                                ChartStack(
-                                    session = session, axis = axis, metrics = selected, full = full, window = window,
-                                    rangeStats = stats, cursorMs = cursorMs,
-                                    onCursor = { cursorMs = it }, onWindow = { window = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    smoothSpeed = speedSmooth,
-                                )
-                                if (Metric.SPEED in selected) {
-                                    // Bereinigt ist der Normalfall; der Schalter ist für den Blick auf die Werte des Geräts.
-                                    if (speedSmooth) {
-                                        Note(
-                                            if (axis == Axis.TIME) tr("Tempo: Stand ist blau hinterlegt statt als Sprung auf 0 gezeichnet, steile Zacken sind abgeflacht. Hineinzoomen zeigt mehr.", "Speed: standing is shaded blue instead of drawn as a jump to 0, steep spikes are flattened. Zooming in shows more.")
-                                            else tr("Tempo: Stand fällt weg statt als Nadel auf 0 gezeichnet zu werden, steile Zacken sind abgeflacht. Hineinzoomen zeigt mehr.", "Speed: standing is left out instead of drawn as a needle to 0, steep spikes are flattened. Zooming in shows more."),
-                                        )
-                                    } else {
-                                        Note(tr("Tempo: jeder Wert des Geräts, auch die Sprünge auf 0 im Stand.", "Speed: every value from the device, including the jumps to 0 while standing."))
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(tr("Rohwerte des Tempos zeigen", "Show raw speed values"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                        Switch(checked = !speedSmooth, onCheckedChange = { app.settings.setSpeedSmooth(!it) })
-                                    }
-                                }
-                                if (axis == Axis.TIME && session.pauses.isNotEmpty()) {
-                                    Note(tr("Grau hinterlegt: Pause. Die Uhr misst den Puls dort weiter, alles andere ruht.", "Grey background: pause. The watch keeps measuring heart rate there, everything else rests."))
-                                }
-                            } else {
-                                Note(tr("Wähle oben mindestens eine Messgröße.", "Choose at least one metric above."))
-                            }
-                        }
-                    }
-
-                    Sections(session)
+                    TextButton(onClick = pickPhotos) { Text(tr("Hinzufügen", "Add")) }
                 }
             }
         }
@@ -349,17 +220,6 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
         )
     }
 
-    if (showLayers) {
-        MapLayersSheet(camera, MapFeature.entries, onDismiss = { showLayers = false }) {
-            LayerLabel(tr("Spur einfärben nach", "Colour track by"))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = colorByName == null, onClick = { colorByName = null }, label = { Text(tr("Einfarbig", "Single colour")) })
-                for (metric in available.filter { it in COLORABLE }) {
-                    FilterChip(selected = metric.name == colorByName, onClick = { colorByName = metric.name }, label = { Text(metric.label) })
-                }
-            }
-        }
-    }
     viewing?.let { id ->
         PhotoViewer(photos, id, onShare = if (hasTrack) ({ photo -> background = app.photos.uri(photo).toString(); showPicture = true }) else null, onBack = { viewing = null })
     }
@@ -367,12 +227,7 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
         ShareScreen(listOf(session), names.custom ?: names.route ?: session.sport.label, background = background?.let { Uri.parse(it) }, onBack = { showPicture = false })
     }
     if (showExport) {
-        val label = when {
-            !zoomed -> ""
-            axis == Axis.DISTANCE -> "km ${km(window.from.toDouble())}–${km(window.to.toDouble())}"
-            else -> "${duration(window.from.toDouble())}–${duration(window.to.toDouble())}"
-        }
-        ExportSheet(session, if (zoomed) rangeFrom..rangeTo else null, label, onDismiss = { showExport = false })
+        ExportSheet(session, if (analysis.zoomed) analysis.rangeFrom..analysis.rangeTo else null, analysis.rangeLabel, onDismiss = { showExport = false })
     }
 
     if (confirmDelete) {
@@ -397,12 +252,285 @@ private fun DetailContent(session: Session, onBack: () -> Unit) {
     }
 }
 
+/** Was Karte, Diagramme und Export einer Ansicht gemeinsam haben: Achse, Ausschnitt, Cursor. */
+@Stable
+class Analysis(val session: Session, val tour: JoinedTour?, private val axisName: MutableState<String>, private val full: MutableState<Boolean>) {
+    val track = Projected(session)
+    val camera = MapCamera()
+    val totalDistance = (session.distance?.values?.lastOrNull() ?: session.fixes.along.lastOrNull() ?: 0.0).toFloat()
+    private val totalSeconds = (session.endMs - session.startMs) / 1000f
+    var cursorMs by mutableStateOf<Long?>(null)
+    var fullscreen: Boolean
+        get() = full.value
+        set(value) {
+            full.value = value
+            fit(camera.target) // die Karte hat jetzt eine andere Form
+        }
+
+    var axis: Axis
+        get() = Axis.valueOf(axisName.value)
+        set(value) {
+            axisName.value = value.name
+            window = whole
+        }
+    val whole: Window get() = if (axis == Axis.DISTANCE) Window(0f, totalDistance) else Window(0f, maxOf(totalSeconds, 1f))
+    var window by mutableStateOf(whole)
+    val zoomed: Boolean get() = window != whole
+
+    fun timeAt(x: Float): Long = when (axis) {
+        Axis.TIME -> session.startMs + (x * 1000).toLong()
+        Axis.DISTANCE -> session.timeAtDistance(x.toDouble()) ?: session.startMs
+    }
+
+    val rangeFrom: Long get() = if (zoomed) timeAt(window.from) else session.startMs
+    val rangeTo: Long get() = if (zoomed) timeAt(window.to) else session.endMs
+    val rangeLabel: String
+        get() = when {
+            !zoomed -> ""
+            axis == Axis.DISTANCE -> "km ${km(window.from.toDouble())}–${km(window.to.toDouble())}"
+            else -> "${duration(window.from.toDouble())}–${duration(window.to.toDouble())}"
+        }
+
+    /** Diagramme und Karte auf eine Etappe stellen; null: wieder die ganze Tour. */
+    fun show(stage: JoinedStage?) {
+        cursorMs = null
+        window = when {
+            stage == null -> whole
+            axis == Axis.DISTANCE -> Window(stage.fromMeters.toFloat(), stage.toMeters.toFloat())
+            else -> Window((stage.fromMs - session.startMs) / 1000f, (stage.toMs - session.startMs) / 1000f)
+        }
+        fit(stage?.let { Projected(it.session) })
+    }
+
+    fun fit(target: Projected?) {
+        camera.target = target
+        camera.fitted = false
+        camera.zoom += 0.0001 // zeichnet neu und passt dabei ein
+    }
+}
+
 @Composable
-private fun MapControls(expanded: Boolean, onLayers: () -> Unit, onFit: () -> Unit, onExpand: () -> Unit, modifier: Modifier = Modifier) {
+fun rememberAnalysis(session: Session, tour: JoinedTour? = null): Analysis {
+    val far = (session.distance?.values?.lastOrNull() ?: session.fixes.along.lastOrNull() ?: 0.0) > 10
+    val axis = rememberSaveable(session.id) { mutableStateOf(if (far) Axis.DISTANCE.name else Axis.TIME.name) }
+    val fullscreen = rememberSaveable(session.id) { mutableStateOf(false) }
+    return remember(session) { Analysis(session, tour, axis, fullscreen) }
+}
+
+/** So lange braucht das Mitlaufen für den gezeigten Ausschnitt. */
+private const val PLAY_SECONDS = 60f
+
+/**
+ * Karte, Diagramme und Kennzahlen einer Aufzeichnung oder einer ganzen Tour; im Vollbild nur die
+ * Karte mit einem Diagramm zum Nachfahren. [lead] steht zwischen den Kennzahlen und den Diagrammen.
+ */
+@Composable
+fun TrackAnalysis(state: Analysis, lead: @Composable () -> Unit) {
+    val app = App.instance
+    val session = state.session
+    val tour = state.tour
+    val viz = LocalViz.current
+    val look by app.settings.mapLook.collectAsState()
+    val speedSmooth by app.settings.speedSmooth.collectAsState()
+    val hasTrack = session.fixes.size >= 2
+
+    val available = remember(session) { Metric.entries.filter { it in session.channels } }
+    var selectedNames by rememberSaveable(session.id) {
+        mutableStateOf(listOf(Metric.ALTITUDE, Metric.HEART_RATE, Metric.SPEED).filter { it in session.channels }.map { it.name })
+    }
+    val selected = available.filter { it.name in selectedNames }
+    val zoomed = state.zoomed
+    val rangeFrom = state.rangeFrom
+    val rangeTo = state.rangeTo
+    val stats = remember(session, rangeFrom, rangeTo) { rangeStats(session, rangeFrom, rangeTo) }
+
+    var colorByName by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
+    val coloring = remember(session, colorByName) {
+        colorByName?.let { trackColoring(session, Metric.valueOf(it), viz.ramp.size) }
+    }
+    val marks = remember(tour) { tour?.stages?.mapIndexed { i, stage -> StageMark(stage.firstFix, STAGE_COLORS[i % STAGE_COLORS.size], "${stage.day}") } ?: emptyList() }
+    val boundaries = remember(tour) { tour?.stages?.drop(1)?.map { it.fromMs } ?: emptyList() }
+    var mapFraction by rememberSaveable { mutableFloatStateOf(0.42f) }
+    var showLayers by remember { mutableStateOf(false) }
+    var playing by remember(session) { mutableStateOf(false) }
+
+    // Die Karte folgt dem Cursor, auch wenn sie weit hineingezoomt ist.
+    LaunchedEffect(state.cursorMs) {
+        state.cursorMs?.let { session.positionAt(it) }?.let { (lat, lon) -> state.camera.follow(lat, lon) }
+    }
+    LaunchedEffect(playing) {
+        if (!playing) return@LaunchedEffect
+        val window = state.window
+        var x = state.cursorMs?.let { if (state.axis == Axis.TIME) (it - session.startMs) / 1000f else session.distanceAt(it)?.toFloat() } ?: window.from
+        if (x < window.from || x >= window.to - window.span * 0.005f) x = window.from
+        var last = withFrameNanos { it }
+        while (x < window.to) {
+            val now = withFrameNanos { it }
+            x = minOf(x + window.span * (now - last) / 1e9f / PLAY_SECONDS, window.to)
+            last = now
+            state.cursorMs = state.timeAt(x)
+        }
+        playing = false
+    }
+
+    @Composable
+    fun map(modifier: Modifier) = TrackMap(
+        session = session, track = state.track, camera = state.camera, look = look, coloring = coloring,
+        cursorMs = state.cursorMs, focus = if (zoomed) rangeFrom..rangeTo else null,
+        onPick = { playing = false; state.cursorMs = it }, modifier = modifier, stages = marks,
+    )
+
+    if (state.fullscreen && hasTrack) {
+        BackHandler { state.fullscreen = false }
+        DisposableEffect(Unit) { onDispose { playing = false } }
+        var metricName by rememberSaveable(session.id) { mutableStateOf((selected.firstOrNull() ?: available.firstOrNull())?.name) }
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                map(Modifier.fillMaxSize())
+                MapControls(
+                    fullscreen = true, onLayers = { showLayers = true }, onFit = { state.fit(null) }, onFullscreen = { state.fullscreen = false },
+                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp),
+                )
+                coloring?.let { ColorLegend(it, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) }
+                MapAttribution(look, Modifier.align(Alignment.BottomEnd))
+            }
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Readout(session, tour, state.cursorMs, zoomed, stats, onClear = { playing = false; state.cursorMs = null }) }
+                    MapButton(if (playing) AppIcons.Pause else AppIcons.Play, if (playing) tr("Anhalten", "Pause") else tr("Strecke ablaufen", "Play along the track")) { playing = !playing }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (metric in available) FilterChip(selected = metric.name == metricName, onClick = { metricName = metric.name }, label = { Text(metric.label) })
+                }
+                metricName?.let { name ->
+                    ChartStack(
+                        session = session, axis = state.axis, metrics = listOf(Metric.valueOf(name)), full = state.whole, window = state.window,
+                        rangeStats = stats, cursorMs = state.cursorMs, onCursor = { playing = false; state.cursorMs = it }, onWindow = { playing = false; state.window = it },
+                        modifier = Modifier.fillMaxWidth(), smoothSpeed = speedSmooth, boundaries = boundaries,
+                    )
+                }
+            }
+        }
+    } else {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val totalHeight = maxHeight
+            val totalPx = with(LocalDensity.current) { totalHeight.toPx() }
+            Column(Modifier.fillMaxSize()) {
+                if (hasTrack) {
+                    Box(Modifier.fillMaxWidth().height(totalHeight * mapFraction)) {
+                        map(Modifier.fillMaxSize())
+                        MapControls(
+                            fullscreen = false, onLayers = { showLayers = true }, onFit = { state.fit(null) }, onFullscreen = { state.fullscreen = true },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                        )
+                        coloring?.let { ColorLegend(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
+                        MapAttribution(look, Modifier.align(Alignment.BottomEnd))
+                    }
+                    // Griff: zieht die Grenze zwischen Karte und Auswertung.
+                    Box(
+                        Modifier.fillMaxWidth().height(22.dp)
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { delta -> mapFraction = (mapFraction + delta / totalPx).coerceIn(0f, 0.9f) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+                    }
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
+                ) {
+                    KeyFigures(session)
+
+                    lead()
+
+                    if (available.isNotEmpty()) {
+                        Card(tr("Verlauf", "Charts")) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (state.totalDistance > 10f) {
+                                    SingleChoiceSegmentedButtonRow {
+                                        Axis.entries.forEachIndexed { index, option ->
+                                            SegmentedButton(
+                                                selected = state.axis == option, onClick = { state.axis = option },
+                                                shape = SegmentedButtonDefaults.itemShape(index, Axis.entries.size),
+                                            ) { Text(option.label) }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (zoomed) TextButton(onClick = { state.show(null) }) { Text(if (tour == null) tr("Ganze Strecke", "Whole track") else tr("Ganze Tour", "Whole tour")) }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            // Eine Zeile zum Wischen: so bleiben die Diagramme ohne Rollen sichtbar.
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (metric in available) {
+                                    val on = metric.name in selectedNames
+                                    FilterChip(
+                                        selected = on,
+                                        onClick = { selectedNames = if (on) selectedNames - metric.name else selectedNames + metric.name },
+                                        label = { Text(metric.label) },
+                                    )
+                                }
+                            }
+                            Readout(session, tour, state.cursorMs, zoomed, stats, onClear = { state.cursorMs = null })
+                            if (selected.isNotEmpty()) {
+                                ChartStack(
+                                    session = session, axis = state.axis, metrics = selected, full = state.whole, window = state.window,
+                                    rangeStats = stats, cursorMs = state.cursorMs,
+                                    onCursor = { state.cursorMs = it }, onWindow = { state.window = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    smoothSpeed = speedSmooth, boundaries = boundaries,
+                                )
+                                if (Metric.SPEED in selected) {
+                                    // Bereinigt ist der Normalfall; der Schalter ist für den Blick auf die Werte des Geräts.
+                                    if (speedSmooth) {
+                                        Note(
+                                            if (state.axis == Axis.TIME) tr("Tempo: Stand ist blau hinterlegt statt als Sprung auf 0 gezeichnet, steile Zacken sind abgeflacht. Hineinzoomen zeigt mehr.", "Speed: standing is shaded blue instead of drawn as a jump to 0, steep spikes are flattened. Zooming in shows more.")
+                                            else tr("Tempo: Stand fällt weg statt als Nadel auf 0 gezeichnet zu werden, steile Zacken sind abgeflacht. Hineinzoomen zeigt mehr.", "Speed: standing is left out instead of drawn as a needle to 0, steep spikes are flattened. Zooming in shows more."),
+                                        )
+                                    } else {
+                                        Note(tr("Tempo: jeder Wert des Geräts, auch die Sprünge auf 0 im Stand.", "Speed: every value from the device, including the jumps to 0 while standing."))
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(tr("Rohwerte des Tempos zeigen", "Show raw speed values"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                        Switch(checked = !speedSmooth, onCheckedChange = { app.settings.setSpeedSmooth(!it) })
+                                    }
+                                }
+                                if (state.axis == Axis.TIME && session.pauses.isNotEmpty()) {
+                                    Note(tr("Grau hinterlegt: Pause. Die Uhr misst den Puls dort weiter, alles andere ruht.", "Grey background: pause. The watch keeps measuring heart rate there, everything else rests."))
+                                }
+                            } else {
+                                Note(tr("Wähle oben mindestens eine Messgröße.", "Choose at least one metric above."))
+                            }
+                        }
+                    }
+
+                    Sections(session, tour)
+                }
+            }
+        }
+    }
+
+    if (showLayers) {
+        MapLayersSheet(state.camera, MapFeature.entries, onDismiss = { showLayers = false }) {
+            LayerLabel(tr("Spur einfärben nach", "Colour track by"))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = colorByName == null, onClick = { colorByName = null }, label = { Text(if (tour == null) tr("Einfarbig", "Single colour") else tr("Etappen", "Stages")) })
+                for (metric in available.filter { it in COLORABLE }) {
+                    FilterChip(selected = metric.name == colorByName, onClick = { colorByName = metric.name }, label = { Text(metric.label) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapControls(fullscreen: Boolean, onLayers: () -> Unit, onFit: () -> Unit, onFullscreen: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MapButton(AppIcons.Layers, tr("Kartenebenen", "Map layers"), onLayers)
         MapButton(AppIcons.Fit, tr("Ganze Spur zeigen", "Show whole track"), onFit)
-        MapButton(if (expanded) AppIcons.Shorter else AppIcons.Taller, if (expanded) tr("Karte verkleinern", "Shrink map") else tr("Karte vergrößern", "Enlarge map"), onExpand)
+        MapButton(if (fullscreen) AppIcons.FullscreenExit else AppIcons.Fullscreen, if (fullscreen) tr("Vollbild beenden", "Leave full screen") else tr("Karte im Vollbild", "Full-screen map"), onFullscreen)
     }
 }
 
@@ -459,17 +587,19 @@ private fun KeyFigures(session: Session) {
 
 /** Eine Zeile über den Diagrammen: Werte am Cursor, sonst die des gezoomten Ausschnitts. */
 @Composable
-private fun Readout(session: Session, cursorMs: Long?, zoomed: Boolean, stats: polkusync.core.RangeStats, onClear: () -> Unit) {
+private fun Readout(session: Session, tour: JoinedTour?, cursorMs: Long?, zoomed: Boolean, stats: polkusync.core.RangeStats, onClear: () -> Unit) {
     val context = LocalContext.current
     val position = cursorMs?.let { session.positionAt(it) }
     var copyMenu by remember { mutableStateOf(false) }
     val text: String
     val second: String?
     if (cursorMs != null) {
-        val time = local(cursorMs, session.utcOffsetMin)
+        val stage = tour?.stageAt(cursorMs)
+        val time = if (stage == null) local(cursorMs, session.utcOffsetMin) else local(tour.realMs(cursorMs), stage.session.utcOffsetMin)
         val parts = ArrayList<String>()
         session.distanceAt(cursorMs)?.let { parts.add("km ${km(it)}") }
-        parts.add(duration((cursorMs - session.startMs) / 1000.0))
+        if (stage != null) parts.add("${tr("Tag", "Day")} ${stage.day}")
+        parts.add(duration((cursorMs - (stage?.fromMs ?: session.startMs)) / 1000.0))
         parts.add(tr("${clockSeconds(time)} Uhr", "${clockSeconds(time)}"))
         if (session.isPaused(cursorMs)) parts.add("Pause")
         text = parts.joinToString(" · ")
@@ -551,7 +681,7 @@ private fun Note(text: String) {
 }
 
 @Composable
-private fun Card(title: String, content: @Composable () -> Unit) {
+internal fun Card(title: String, content: @Composable () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -583,9 +713,10 @@ private fun Grid(entries: List<Entry>) {
 }
 
 @Composable
-private fun Sections(session: Session) {
+private fun Sections(session: Session, tour: JoinedTour?) {
     val start = local(session.startMs, session.utcOffsetMin)
-    val end = local(session.endMs, session.utcOffsetMin)
+    val lastStage = tour?.stages?.last()?.session
+    val end = local((lastStage ?: session).endMs, (lastStage ?: session).utcOffsetMin)
 
     fun entries(vararg stats: Stat): List<Entry> = stats.mapNotNull { stat ->
         session.stats[stat]?.let { value ->
@@ -598,6 +729,13 @@ private fun Sections(session: Session) {
         val list = ArrayList(entries(Stat.DISTANCE, Stat.DURATION, Stat.ELAPSED, Stat.PAUSE, Stat.SPEED_AVG, Stat.SPEED_MAX))
         if (session.sport.onFoot) {
             session.stats[Stat.SPEED_AVG]?.let { pace(it) }?.let { list.add(Entry(tr("Ø Pace", "Avg pace"), it, Stat.SPEED_AVG in session.computed)) }
+        }
+        if (tour != null) {
+            list.add(Entry("Start", "${dayShort(start)}, ${clock(start)}"))
+            list.add(Entry(tr("Ende", "End"), "${dayShort(end)}, ${clock(end)}"))
+            Grid(list)
+            Note(tr("Dauer, Strecke und Höhenmeter sind die Summe der Etappen, ohne die Zeit dazwischen.", "Duration, distance and climb are the sum of the stages, without the time in between."))
+            return@Card
         }
         list.add(Entry("Start", tr("${clock(start)} Uhr", "${clock(start)}")))
         list.add(Entry(tr("Ende", "End"), tr("${clock(end)} Uhr", "${clock(end)}")))
@@ -673,7 +811,7 @@ private fun Sections(session: Session) {
     }
 
     var showAll by rememberSaveable(session.id) { mutableStateOf(false) }
-    Surface(
+    if (session.details.isNotEmpty()) Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
@@ -706,7 +844,8 @@ private fun Sections(session: Session) {
 
     if (session.computed.isNotEmpty()) {
         Text(
-            tr("≈ aus den Messwerten berechnet, nicht vom Gerät gemeldet.", "≈ computed from the samples, not reported by the device."),
+            if (tour == null) tr("≈ aus den Messwerten berechnet, nicht vom Gerät gemeldet.", "≈ computed from the samples, not reported by the device.")
+            else tr("≈ aus den Etappen berechnet, nicht vom Gerät gemeldet.", "≈ computed from the stages, not reported by the device."),
             Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

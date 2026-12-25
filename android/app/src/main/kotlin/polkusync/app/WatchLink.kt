@@ -34,7 +34,9 @@ import polkusync.core.WHITEBOARD_SERVICE
 import polkusync.core.WRITE_CHAR
 import polkusync.core.tr
 
-class WatchException(message: String) : Exception(message)
+open class WatchException(message: String) : Exception(message)
+
+private class NoConfirmation(message: String) : WatchException(message)
 
 private val SERVICE_UUID = UUID.fromString(WHITEBOARD_SERVICE)
 private val WRITE_UUID = UUID.fromString(WRITE_CHAR)
@@ -182,6 +184,11 @@ class WatchLink(private val context: Context, private val say: (String) -> Unit,
         receiverRegistered = true
         trace.note(tr("verbinde mit ${device.name}, Kopplungszustand ${device.bondState}", "connecting to ${device.name}, bond state ${device.bondState}"))
 
+        // Vor dem eigenen Verbinden gefragt: Steht die Verbindung schon, hält sie eine andere App (meist die Suunto-App).
+        val shared = context.getSystemService(BluetoothManager::class.java).getConnectedDevices(BluetoothProfile.GATT).any { it.address == device.address }
+        trace.note(tr("Uhr schon verbunden: $shared", "Watch already connected: $shared"))
+        if (shared) say(tr("Eine andere App ist schon mit der Uhr verbunden, vermutlich die Suunto-App.", "Another app is already connected to the watch, probably the Suunto app."))
+
         val ready = CompletableDeferred<Unit>()
         connecting = ready
         val gatt = device.connectGatt(
@@ -218,7 +225,17 @@ class WatchLink(private val context: Context, private val say: (String) -> Unit,
         } else {
             BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
         }
-        gattWrite(tr("Notify-Abo", "Notify subscription")) { gatt.writeDescriptor(cccd, enable) }
+        try {
+            gattWrite(tr("Notify-Abo", "Notify subscription")) { gatt.writeDescriptor(cccd, enable) }
+        } catch (error: NoConfirmation) {
+            // Gesehen an einem zweiten Handy, das mit der Uhr schon gekoppelt war; neu Koppeln hat geholfen.
+            throw WatchException(
+                tr(
+                    "Die Uhr ist verbunden, antwortet aber nicht. Entkopple sie in den Bluetooth-Einstellungen des Handys und auf der Uhr und synchronisiere neu; das Handy fragt dann nach dem Code auf der Uhr. Ist die Suunto-App installiert, nimm ihr vorher die Berechtigung „Geräte in der Nähe“, sonst hält sie die Uhr besetzt.",
+                    "The watch is connected but does not answer. Unpair it in the phone's Bluetooth settings and on the watch, then sync again; the phone will ask for the code shown on the watch. If the Suunto app is installed, take away its “Nearby devices” permission first, otherwise it keeps the watch busy.",
+                ),
+            )
+        }
         trace.note(tr("verbunden, Notify abonniert, MTU $mtu", "connected, notifications enabled, MTU $mtu"))
     }
 
@@ -237,7 +254,7 @@ class WatchLink(private val context: Context, private val say: (String) -> Unit,
                 awaitBonded()
                 status = withTimeoutOrNull(10_000) { done.await() }
             }
-            if (status == null) throw WatchException(tr("$what: keine Bestätigung.", "$what: no confirmation."))
+            if (status == null) throw NoConfirmation(tr("$what: keine Bestätigung.", "$what: no confirmation."))
             if (status == BluetoothGatt.GATT_SUCCESS) return@withLock
             if (attempt == 0 && status in AUTH_ERRORS) {
                 trace.note(tr("$what: ${statusText(status)}, warte auf Kopplung und wiederhole", "$what: ${statusText(status)}, waiting for pairing and retrying"))

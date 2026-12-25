@@ -321,14 +321,34 @@ class NameStore(context: Context, private val settings: Settings, private val li
 
     // --- Datei -------------------------------------------------------------
 
+    /** Nimmt die Namen aus einem Backup auf. Was hier schon einen Namen hat, behält ihn. */
+    fun restore(text: String): Boolean {
+        val before = synchronized(lock) { records.size + places.size }
+        take(JSONObject(text))
+        val grown = synchronized(lock) { records.size + places.size } > before
+        if (grown) {
+            save()
+            publish()
+        }
+        return grown
+    }
+
     private fun read() {
         if (!file.exists()) return
         try {
-            val root = JSONObject(file.readText())
+            take(JSONObject(file.readText()))
+        } catch (error: Exception) {
+            Log.w(TAG, "Namen unlesbar: ${error.message}")
+        }
+    }
+
+    private fun take(root: JSONObject) {
+        synchronized(lock) {
             fun text(o: JSONObject, key: String): String? = if (o.isNull(key)) null else o.getString(key)
             val stages = root.optJSONObject("stages") ?: JSONObject()
             for (id in stages.keys()) {
                 val o = stages.getJSONObject(id)
+                if (id in records) continue
                 records[id] = StageRecord(
                     text(o, "custom"), text(o, "startAuto"), text(o, "endAuto"), text(o, "startManual"), text(o, "endManual"),
                     o.optBoolean("startTried"), o.optBoolean("endTried"),
@@ -337,10 +357,10 @@ class NameStore(context: Context, private val settings: Settings, private val li
             val list = root.optJSONArray("places") ?: JSONArray()
             for (i in 0 until list.length()) {
                 val o = list.getJSONObject(i)
-                places.add(KnownPlace(o.getDouble("lat"), o.getDouble("lon"), text(o, "name")))
+                val lat = o.getDouble("lat")
+                val lon = o.getDouble("lon")
+                if (places.none { it.lat == lat && it.lon == lon }) places.add(KnownPlace(lat, lon, text(o, "name")))
             }
-        } catch (error: Exception) {
-            Log.w(TAG, "Namen unlesbar: ${error.message}")
         }
     }
 

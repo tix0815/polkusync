@@ -64,6 +64,7 @@ fun SettingsScreen(
     onGnss: () -> Unit,
     onShowSync: () -> Unit,
     onImport: () -> Unit,
+    onBackup: () -> Unit,
 ) {
     val app = App.instance
     val context = LocalContext.current
@@ -199,6 +200,14 @@ fun SettingsScreen(
                     Small(tr("Tagesaktivität und Ressourcen werden nur gelesen. Für den Puls rund um die Uhr und für Puls und Güte im Schlaf muss an der Uhr „Tages-HF“ eingeschaltet sein. Schrittziel und Schlafziel (4 bis 12 Stunden) gelten nur in dieser App; die Ziele der Uhr liest die App nicht. Das Lesen des Schlafs steht oben unter „Auf die Uhr schreiben“.", "Daily activity and resources are only read. For round-the-clock heart rate and for heart rate and quality during sleep, “Daily HR” must be switched on at the watch. Step goal and sleep goal (4 to 12 hours) apply in this app only; the app does not read the watch's own goals. Reading sleep is found above under “Writing to the watch”."))
                 }
 
+                Section("Backup") {
+                    val set = app.backups.map { Triple(it.kind, it.config.collectAsState().value, it.status.collectAsState().value) }.filter { it.second != null }
+                    if (set.isEmpty()) Body(tr("Nicht eingerichtet. Geht das Handy verloren, sind auch die Daten weg.", "Not set up. If the phone is lost, so is the data."))
+                    for ((kind, config, status) in set) Body("${backupTitle(kind)}: ${backupLine(config, status)}")
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onBackup) { Text(if (set.isEmpty()) tr("Einrichten oder wiederherstellen", "Set up or restore") else tr("Backup öffnen", "Open backup")) }
+                }
+
                 Section("Import") {
                     Body(tr("Workouts, die nicht mehr auf der Uhr sind, kommen als FIT-Dateien herein: einzeln, mehrere auf einmal oder als ZIP-Archiv. Was schon vorhanden ist, wird erkannt und nicht doppelt angelegt.", "Workouts that are no longer on the watch come in as FIT files: one at a time, several at once or as a ZIP archive. What is already here is recognised and not added twice."))
                     Spacer(Modifier.height(12.dp))
@@ -313,7 +322,7 @@ fun SettingsScreen(
                 Section(tr("Über", "About")) {
                     Body("${App.name} ${BuildConfig.VERSION_NAME}")
                     Spacer(Modifier.height(4.dp))
-                    Small(tr("Alle Workouts bleiben auf diesem Gerät. Keine Konten, keine Cloud, kein Schreiben auf die Uhr. Kartendaten und Ortsnamen: © OpenStreetMap-Mitwirkende (ODbL). Das Protokoll der Uhr stammt aus dem Projekt harbour-suuntosync (MIT-Lizenz).", "All workouts stay on this device. No accounts, no cloud, no writing to the watch. Map data and place names: © OpenStreetMap contributors (ODbL). The watch protocol comes from the harbour-suuntosync project (MIT licence)."))
+                    Small(tr("Deine Daten bleiben auf diesem Gerät und, wenn du ein Backup einrichtest, auf deinem Server. Keine Konten, keine Cloud. Kartendaten und Ortsnamen: © OpenStreetMap-Mitwirkende (ODbL). Das Protokoll der Uhr stammt aus dem Projekt harbour-suuntosync (MIT-Lizenz).", "All workouts stay on this device. No accounts, no cloud, no writing to the watch. Map data and place names: © OpenStreetMap contributors (ODbL). The watch protocol comes from the harbour-suuntosync project (MIT licence)."))
                 }
             }
         }
@@ -323,7 +332,7 @@ fun SettingsScreen(
 private fun megabytes(bytes: Long): String = "${number(bytes / 1_000_000.0, 1)} MB"
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -342,7 +351,7 @@ private fun Body(text: String) {
 }
 
 @Composable
-private fun Small(text: String) {
+internal fun Small(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

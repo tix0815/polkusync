@@ -99,7 +99,10 @@ class SyncService : Service(), SyncOutput {
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
                 SyncState.finish(result, failure)
-                App.instance.scope.launch { App.instance.library.refresh() }
+                App.instance.scope.launch {
+                    App.instance.library.refresh()
+                    BackupScheduler.requestAll(applicationContext)
+                }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 manager.notify(ID_RESULT, done(result ?: tr("Abruf nicht fertig geworden: $failure", "Sync not finished: $failure")))
                 stopSelf()
