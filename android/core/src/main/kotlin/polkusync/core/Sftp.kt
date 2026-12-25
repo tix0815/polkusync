@@ -137,6 +137,11 @@ class SftpStore private constructor(private val session: SshSession, private val
         }
     }
 
+    override fun delete(path: String) {
+        val target = full(path)
+        guard(path) { if (exists(target)) sftp.rm(quote(target)) }
+    }
+
     override fun close() {
         sftp.disconnect()
         session.disconnect()

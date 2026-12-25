@@ -5,7 +5,8 @@ data stays usable without the app. `tools/restore_backup.py` reads it too.
 
 ## Principles
 
-- Nothing valid is ever overwritten or deleted. Every file carries a checksum
+- Nothing valid is ever overwritten, and only superseded versions are deleted
+  (see "Old states"). Every file carries a checksum
   of its content in its name; a new content gets a new name.
 - A *state* is a list of such files. It is written last, after the app has
   listed the server's folders and found every file there with the right size.
@@ -40,6 +41,19 @@ end              <number of file lines>
 A file usually has one place. Files under `health/` above 64 KiB are split
 into parts of 64 KiB: they grow at the end, so only the last part changes.
 Joined in order, the parts give the file; size and SHA-256 must match.
+
+## Old states
+
+With the first new state of a day (UTC) the app thins out the states of its own
+installation: the last one of each day stays for 30 days, before that the last
+one of each month for a year, counted from the newest state. Files that no
+remaining state of any installation mentions are deleted first, then the
+states that needed them.
+
+- Only `health/*` and the `.json` files are ever rewritten by the app, so only
+  they have superseded versions. A state that is the last one to contain
+  anything else, such as a workout deleted on the phone, stays.
+- If any state in the folder cannot be read, nothing is deleted.
 
 ## Content
 

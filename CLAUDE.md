@@ -352,13 +352,26 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
 - Version 0.4.1 (2026-12-24, abends, GitHub-Release `v0.4.1`, versionCode 5):
   wartet nach dem Schreiben der GPS-Hilfsdaten auf den Stand der Uhr, liest
   ihn bei jedem Abruf, Erneuern von sich aus an. Sonst wie 0.4.
-- Backup (2026-12-25, Arbeitsstand nach 0.4.1): core/Backup.kt (Format,
+- Version 0.5 (2026-12-25, nachts, GitHub-Release `v0.5`, versionCode 6, 137
+  Tests): Backup mit Rotation und Tour-Ansicht (nächste zwei Punkte). Der
+  Nutzer hat sie freigegeben, ohne auf den Test am NAS zu warten. Die
+  Release-Fassung lief im Emulator: Update von 0.4.1 mit Bestand,
+  verschlüsseltes SFTP-Backup, Wiederherstellen auf einer frischen
+  Installation, Tour-Ansicht. An der Uhr lief sie nicht; die Debug-Fassung
+  0.5 ist auf dem Testhandy installiert.
+- Backup (2026-12-25, in 0.5): core/Backup.kt (Format,
   Beschreibung in docs/backup-format.md), core/Sftp.kt (JSch),
   app/FolderStore.kt (Ordner über die Dateiauswahl von Android),
   app/BackupStore.kt (je Ziel ein Objekt: `BackupKind.SERVER`, `FOLDER`),
   app/BackupWork.kt (WorkManager), ui/BackupScreen.kt. Gesichert werden
   Rohdaten, Exporte, Importe, Gesundheit, Fotos, Routen, Namen und
-  Einstellungen. Im Backup wird nichts Gültiges überschrieben oder gelöscht.
+  Einstellungen. Im Backup wird nichts Gültiges überschrieben. Rotation
+  (Nutzer, 2026-12-25: alles enthalten, aber nichts Überflüssiges):
+  `Backup.tidy` behält je Tag einen Stand für 30 Tage, davor je Monat einen
+  für ein Jahr, und löscht nur abgelöste Fassungen von Gesundheit, Namen und
+  Einstellungen, nie ein Workout oder Foto; ist ein Stand unlesbar, löscht sie
+  nichts. Geprüft mit Tests, gegen den Test-Server und im Emulator im Ordner
+  mit künstlich gealterten Ständen; am Handy noch nicht vorgekommen.
   Verschlüsselung wählbar (AES-256-GCM). Der Server-Schlüssel wird beim
   Einrichten bestätigt; ändert er sich, sendet die App nichts.
   `tools/restore_backup.py` stellt ohne die App wieder her. Wer das Format
@@ -366,11 +379,16 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   Emulator gegen einen Test-Server auf dem Mac: 244 Dateien (61 MB) in beide
   Ziele, bytegleich zurück mit dem Skript und in der App nach dem Löschen aller
   App-Daten; Abbruch mitten im Hochladen, auf dem Ziel
-  gelöschte Dateien, falsches Passwort, fremder Server-Schlüssel. **Nicht
-  geprüft: ein echtes NAS, das Handy, der Wechsel WLAN/mobil, der tägliche
+  gelöschte Dateien, falsches Passwort, fremder Server-Schlüssel. Am Handy am
+  2026-12-25 in einen Ordner gelaufen (unverschlüsselt): 241 Dateien
+  (60 MB) in rund 40 s, mit dem Skript bytegleich zurück; nach einem Abruf
+  der Uhr folgte von selbst ein zweiter Stand mit nur den drei geänderten
+  Dateien, der erste blieb vollständig lesbar. **Nicht
+  geprüft: ein echtes NAS, am Handy SFTP, Verschlüsselung und das
+  Wiederherstellen in der App, der Wechsel WLAN/mobil, der tägliche
   Plan und die Warnung nach Tagen ohne Backup, eine SD-Karte.** Der Test
   gegen einen echten Server läuft mit `POLKUSYNC_SFTP=host:port:user:pw:ordner`.
-- Tour-Ansicht (2026-12-25, Arbeitsstand nach 0.4.1): core/TourSession.kt fügt
+- Tour-Ansicht (2026-12-25, in 0.5): core/TourSession.kt fügt
   die Etappen zu einer `Session` zusammen (Zeitachse zusammengeschoben,
   Distanz durchgezählt, Kennzahlen aus denen der Etappen); `TrackAnalysis` in
   ui/DetailScreen.kt zeigt damit Workout und Tour gleich. Dazu für beide:
@@ -419,7 +437,7 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   (beides außerhalb des Repositorys, am 2026-12-23 erzeugt). Den Schlüssel nie
   neu erzeugen oder überschreiben: ohne ihn lassen sich installierte Fassungen
   nicht mehr aktualisieren. Veröffentlicht als GitHub-Releases `v0.2`,
-  `v0.3`, `v0.4` und `v0.4.1`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
+  `v0.3`, `v0.4`, `v0.4.1` und `v0.5`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
   läuft weiter die Debug-Fassung (für `run-as`); beide Fassungen haben
   dieselbe Kennung und verschiedene Signaturen, lassen sich also nicht
   übereinander installieren.

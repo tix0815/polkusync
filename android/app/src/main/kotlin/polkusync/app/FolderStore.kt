@@ -103,6 +103,12 @@ class FolderStore(context: Context, private val tree: Uri) : RemoteStore {
         there[name] = DocumentsContract.getDocumentId(final)
     }
 
+    override fun delete(path: String): Unit = guard {
+        val dir = path.substringBeforeLast('/', "")
+        val there = known.getOrPut(dir) { HashMap(items(dir).orEmpty().mapValues { it.value.id }) }
+        there.remove(path.substringAfterLast('/'))?.let { DocumentsContract.deleteDocument(resolver, doc(it)) }
+    }
+
     override fun close() = Unit
 
     companion object {

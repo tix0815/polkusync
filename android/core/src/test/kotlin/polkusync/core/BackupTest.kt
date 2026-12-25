@@ -28,6 +28,10 @@ private class MemoryStore : RemoteStore {
         files[path] = data
     }
 
+    override fun delete(path: String) {
+        files.remove(path)
+    }
+
     override fun close() = Unit
 }
 
@@ -129,6 +133,76 @@ class BackupTest {
     }
 
     @Test
+    fun oldStatesAreThinnedOut() {
+        val day = 86_400L
+        val start = 2_000_000_000L / day * day
+        val names = (0L until 800).flatMap { d -> listOf(3600L, 7200L).map { BackupStateName.of(start + d * day + it, "aaaa1111") } }
+        val keep = statesToKeep(names)
+        assertTrue(names.last().name in keep)
+        assertTrue(names.takeLast(60).filterIndexed { i, _ -> i % 2 == 1 }.all { it.name in keep }, "je Tag der letzte, 30 Tage")
+        assertTrue(names.takeLast(60).filterIndexed { i, _ -> i % 2 == 0 }.none { it.name in keep })
+        assertTrue(keep.size in 41..43, "${keep.size}")
+        assertEquals(keep, statesToKeep(names.filter { it.name in keep }), "ein zweiter Lauf ändert nichts")
+        assertEquals(emptySet(), statesToKeep(emptyList()))
+    }
+
+    @Test
+    fun tidyDropsOnlyWhatIsSuperseded() {
+        val day = 86_400L
+        for (pass in listOf("", "geheim")) {
+            val store = MemoryStore()
+            val memo = BackupMemo()
+            fun backup() = Backup.open(store, pass, false)
+            fun day(n: Int) = first + mapOf("health/activity.rec" to first.getValue("health/activity.rec") + bytes(40 * n, 5), "names.json" to "[$n]".toByteArray())
+            // Ein anderes Handy im selben Ordner, mit einem uralten Stand und derselben Namensdatei wie Tag 3.
+            val other = mapOf("names.json" to "[3]".toByteArray(), "health/x.rec" to bytes(50, 77))
+            Backup.open(store, pass, true, 1000)
+            run(store, other, pass = pass, now = 1_000_000_000, install = "bbbb2222")
+            var lost: Map<String, ByteArray>? = null
+            for (n in 1..100) {
+                // Bis Tag 10 gibt es ein Foto, das danach auf dem Handy fehlt.
+                val files = day(n) + if (n <= 10) mapOf("photos/weg.jpg" to bytes(700, 8)) else emptyMap()
+                if (n == 10) lost = files
+                run(store, files, memo, pass, now = 2_000_000_000 + n * day)
+                backup().tidy("aaaa1111")
+            }
+            val names = backup().stateNames().filter { it.install == "aaaa1111" }
+            assertTrue(names.size in 32..36, "${names.size} Stände")
+            // Jeder verbliebene Stand ist vollständig, und nichts liegt herum, was keiner braucht.
+            val all = backup().stateNames().map { backup().state(it) }
+            for (state in all) for (entry in state.entries) backup().load(entry)
+            val used = all.flatMap { it.entries }.flatMap { it.parts }.map { it.place }.toSet()
+            assertEquals(used, store.files.keys.filter { !it.startsWith("states/") && it != BACKUP_HEADER }.toSet())
+            assertSame(day(100), restore(store, pass))
+            assertSame(other, restore(store, pass, index = backup().stateNames().size - 1))
+            val last = all.first { s -> s.entries.any { it.path == "photos/weg.jpg" } }
+            assertSame(lost!!, last.entries.associate { it.path to backup().load(it) })
+        }
+    }
+
+    @Test
+    fun tidyDeletesNothingWhenAStateIsUnreadable() {
+        val store = MemoryStore()
+        val memo = BackupMemo()
+        val day = 86_400L
+        for ((i, at) in listOf(0L, 60L, 120L, day).withIndex()) run(store, first + ("names.json" to "[$i]".toByteArray()), memo, now = 2_000_000_000 + at)
+        val broken = store.files.keys.filter { it.startsWith("states/") }.min()
+        val good = store.files.getValue(broken)
+        store.files[broken] = good.copyOf(good.size / 2)
+        val before = store.files.keys.toSet()
+        assertFailsWith<BackupException> { Backup.open(store, "", false).tidy("aaaa1111") }
+        assertEquals(before, store.files.keys.toSet())
+        store.files[broken] = good
+        // Abbruch mitten im Löschen: Der nächste Lauf räumt den Rest weg.
+        var steps = 0
+        assertFailsWith<java.io.IOException> { Backup.open(store, "", false).tidy("aaaa1111") { if (++steps > 5) throw java.io.IOException("Schluss") } }
+        assertEquals(before.size - 1, store.files.size)
+        assertEquals(Pair(2, 2), Backup.open(store, "", false).tidy("aaaa1111"))
+        assertEquals(before.size - 4, store.files.size)
+        assertSame(first + ("names.json" to "[3]".toByteArray()), restore(store))
+    }
+
+    @Test
     fun wrongPasswordAndDamageAreNoticed() {
         val store = MemoryStore()
         run(store, first, pass = "richtig")
@@ -171,6 +245,10 @@ class BackupTest {
                 assertNull(Backup.header(store).also { store.list("") })
                 assertEquals(6, run(store, first, pass = pass).uploaded)
                 assertEquals(0, run(store, first, pass = pass).uploaded)
+                for (at in listOf(60L, 120L, 86_400L)) run(store, first + ("names.json" to "[$at]".toByteArray()), pass = pass, now = 2_000_000_000 + at)
+                assertEquals(Pair(2, 2), Backup.open(store, pass, false).tidy("aaaa1111"))
+                assertEquals(2, Backup.open(store, pass, false).stateNames().size)
+                run(store, first, pass = pass, now = 2_000_090_000)
             }
             SftpStore.connect(here, setting[3]).use { store -> assertSame(first, restore(store, pass)) }
         }

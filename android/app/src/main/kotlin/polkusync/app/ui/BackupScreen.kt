@@ -107,8 +107,8 @@ fun BackupScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(horizontal = 32.dp, vertical = 8.dp)) {
                     Small(
                         tr(
-                            "Gesichert wird alles, was in ${App.name} liegt: Workouts, Gesundheit, Fotos, Namen und Einstellungen. Du kannst eines der beiden Ziele nutzen oder beide zugleich. Im Backup löscht und überschreibt die App nichts; ältere Stände bleiben.",
-                            "Everything in ${App.name} is backed up: workouts, health, photos, names and settings. You can use either target or both at once. The app deletes and overwrites nothing in the backup; older states remain.",
+                            "Gesichert wird alles, was in ${App.name} liegt: Workouts, Gesundheit, Fotos, Namen und Einstellungen. Du kannst eines der beiden Ziele nutzen oder beide zugleich. Jedes Backup enthält alles, geschrieben wird aber nur, was neu ist. Ältere Stände bleiben: je Tag einer für 30 Tage, davor je Monat einer für ein Jahr. Workouts und Fotos löscht die App im Backup nie.",
+                            "Everything in ${App.name} is backed up: workouts, health, photos, names and settings. You can use either target or both at once. Every backup contains everything, but only what is new gets written. Older states remain: one per day for 30 days, before that one per month for a year. The app never deletes workouts or photos from the backup.",
                         ),
                     )
                 }

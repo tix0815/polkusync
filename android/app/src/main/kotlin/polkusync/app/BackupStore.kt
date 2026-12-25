@@ -273,6 +273,13 @@ class BackupStore(private val context: Context, val kind: BackupKind) {
                     val bytes = result.state.entries.sumOf { it.size }
                     prefs.edit().putLong("lastOk", now).putInt("files", result.state.entries.size).putLong("bytes", bytes).remove("error").remove("needsUser").apply()
                     _status.value = BackupStatus(lastOkMs = now, files = result.state.entries.size, bytes = bytes)
+                    // Das Backup ist fertig; ein Fehler beim Aufräumen ändert daran nichts, der nächste Tag versucht es wieder.
+                    if (result.newState) try {
+                        val (states, files) = backup.tidy(install) { if (!proceed()) throw Paused() }
+                        if (states > 0) Log.i(TAG, "Backup aufgeräumt: $states alte Stände, $files abgelöste Dateien")
+                    } catch (error: IOException) {
+                        Log.w(TAG, "Backup nicht aufgeräumt: ${error.message ?: error.javaClass.simpleName}")
+                    }
                 }
             } catch (error: Paused) {
                 throw error

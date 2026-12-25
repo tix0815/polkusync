@@ -51,8 +51,9 @@ owner and is used here only to say which watch this works with.
   settings) to a folder on the device, to your own server or NAS over SFTP, or
   both: after every sync and import, when the app is opened, and daily or
   weekly; over Wi-Fi only or mobile data too. Every run compares what is really
-  there and sends what is missing. Nothing in the backup is deleted or
-  overwritten. Optional encryption (AES-256-GCM); restores on an empty phone.
+  there and sends only what is missing. Older states are thinned out (one per
+  day for 30 days, then one per month for a year); workouts and photos are
+  never deleted from the backup. Optional encryption (AES-256-GCM); restores on an empty phone.
 - Every stage carries the place names of its start and finish and can be
   given a name of its own.
 - Import of FIT files (single, several, or a ZIP).
@@ -118,11 +119,9 @@ The app goes online for four things only, all optional:
 
 ### Status
 
-The latest release is 0.4.1; backup and the tour view are newer than that and
-have so far run in the emulator only, the backup against a test server, not yet
-against a real NAS.
-
-Version 0.4.1. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
+Version 0.5. New are the backup and the tour view. The backup into a folder has
+run on a phone; the one over SFTP only in the emulator against a test server,
+not yet against a real NAS. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
 (Android 17), including in the background with the screen locked; the files
 written on the phone are byte-identical to those of the Mac tool. Most of the
 interface has so far only been checked in the emulator, and none of the

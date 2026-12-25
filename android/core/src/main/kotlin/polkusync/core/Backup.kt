@@ -19,8 +19,8 @@ import javax.crypto.spec.SecretKeySpec
 /*
  * Das Backup auf einem Server des Nutzers. Aufbau: docs/backup-format.md.
  *
- * Grundsatz: Auf dem Server wird nie ein gültiger Inhalt überschrieben oder gelöscht. Jede Datei
- * trägt die Prüfsumme ihres Inhalts im Namen; ein Stand ist eine Liste solcher Namen in einer
+ * Grundsatz: Auf dem Server wird nie ein gültiger Inhalt überschrieben, und gelöscht werden nur
+ * abgelöste Fassungen ([Backup.tidy]), nie ein Workout oder ein Foto. Jede Datei trägt die Prüfsumme ihres Inhalts im Namen; ein Stand ist eine Liste solcher Namen in einer
  * eigenen Datei. Ein abgebrochener Lauf hinterlässt höchstens Dateien, die noch in keinem Stand
  * stehen, und der nächste macht dort weiter.
  */
@@ -50,6 +50,9 @@ interface RemoteStore : Closeable {
 
     /** Legt fehlende Ordner an. Die Datei erscheint erst unter ihrem Namen, wenn sie vollständig ist. */
     fun write(path: String, data: ByteArray)
+
+    /** Löscht eine Datei; fehlt sie schon, ist das kein Fehler. */
+    fun delete(path: String)
 }
 
 fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).hex()
@@ -178,6 +181,33 @@ class BackupStateName(val name: String) {
         fun of(timeS: Long, install: String) = BackupStateName("${STATE_TIME.format(Instant.ofEpochSecond(timeS))}-$install.txt")
     }
 }
+
+private const val DAY_S = 86_400L
+private const val KEEP_DAYS = 30
+private const val KEEP_MONTHS = 12
+
+/**
+ * Welche Stände einer Installation bleiben: je Tag (UTC) der letzte für 30 Tage, davor je Monat der
+ * letzte für ein Jahr, immer der neueste. Gerechnet ab dem neuesten Stand, nicht ab der Uhr des Geräts.
+ */
+fun statesToKeep(own: List<BackupStateName>): Set<String> {
+    val sorted = own.filter { it.timeS != null }.sortedByDescending { it.name }
+    val newest = sorted.firstOrNull()?.timeS ?: return emptySet()
+    fun month(timeS: Long) = Instant.ofEpochSecond(timeS).atZone(ZoneOffset.UTC).let { it.year * 12 + it.monthValue }
+    val slots = HashSet<String>()
+    return sorted.filter {
+        val time = it.timeS!!
+        val day = Math.floorDiv(time, DAY_S)
+        when {
+            Math.floorDiv(newest, DAY_S) - day < KEEP_DAYS -> slots.add("d$day")
+            month(newest) - month(time) <= KEEP_MONTHS -> slots.add("m${month(time)}")
+            else -> false
+        }
+    }.map { it.name }.toSet()
+}
+
+/** Dateien, die die App fortschreibt; nur von ihnen gibt es im Backup alte Fassungen. Alles andere bleibt für immer. */
+private fun rewritten(path: String) = path.startsWith("health/") || '/' !in path && path.endsWith(".json")
 
 class BackupHeader(val salt: ByteArray?, val rounds: Int, val check: String) {
     val encrypted: Boolean get() = salt != null
@@ -327,6 +357,39 @@ class Backup private constructor(private val remote: RemoteStore, private val cr
         memo.stateName = name
         memo.state = next
         return BackupResult(next, name, uploaded, bytes, true)
+    }
+
+    /**
+     * Räumt alte Stände dieser Installation auf ([statesToKeep]) und die Dateien, die nur sie brauchten.
+     * Ein Stand bleibt, solange er als einziger etwas enthält, das die App nicht fortschreibt, etwa ein
+     * inzwischen gelöschtes Workout. Lässt sich ein Stand im Ordner nicht lesen, wirft das, bevor etwas
+     * gelöscht ist. Läuft nur beim ersten neuen Stand eines Tages, weil es alle Stände liest.
+     *
+     * @return Zahl der gelöschten Stände und Dateien
+     */
+    fun tidy(install: String, step: () -> Unit = {}): Pair<Int, Int> {
+        val names = stateNames()
+        val own = names.filter { it.install == install }
+        if (own.size < 2 || own[0].timeS!! / DAY_S == own[1].timeS!! / DAY_S) return Pair(0, 0)
+        val keep = statesToKeep(own)
+        if (own.all { it.name in keep }) return Pair(0, 0)
+        val states = names.associate { step(); it.name to state(it) }
+        val (stay, old) = names.partition { it.install != install || it.name in keep }
+        val used = stay.flatMap { states.getValue(it.name).entries }.flatMap { it.parts }.mapTo(HashSet()) { it.place }
+        val gone = ArrayList<BackupStateName>()
+        for (name in old) {
+            val entries = states.getValue(name.name).entries
+            if (entries.any { e -> !rewritten(e.path) && e.parts.any { it.place !in used } }) entries.forEach { e -> e.parts.forEach { used.add(it.place) } } else gone.add(name)
+        }
+        val files = gone.flatMap { states.getValue(it.name).entries }.flatMap { it.parts }.map { it.place }.toSet() - used
+        // Die Stände zuletzt: Nach einem Abbruch findet der nächste Lauf über sie die übrigen Dateien.
+        for (place in files) {
+            step()
+            require(place.startsWith("$BACKUP_FILES/") || place.startsWith("$BACKUP_OBJECTS/")) { place }
+            remote.delete(place)
+        }
+        for (name in gone) remote.delete("$BACKUP_STATES/${name.name}")
+        return Pair(gone.size, files.size)
     }
 
     /** Liest eine Datei eines Stands und prüft sie gegen ihre Prüfsumme. */
