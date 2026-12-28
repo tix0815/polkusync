@@ -178,8 +178,12 @@ freigeben (nicht, wenn er gleich dem neuen ist). **[Ref-belegt]** an Race.
 ### 5.5 "Synchronisiert"-Markierung und Speicher der Uhr
 - Die Original-App markiert geholte Workouts über
   `/Logbook/byId/<id>/Flags` als synchronisiert (in einem Mitschnitt der
-  Referenz gesehen, `docs/watch-push-resources.md`). Das ist ein Write; die
-  Referenz benutzt ihn nicht, wir auch nicht. **[Ref-belegt]**
+  Referenz gesehen, `docs/watch-push-resources.md`). Das ist ein Write; wir
+  benutzen ihn nicht. Die Referenz schreibt ihn seit Version 1.7.1 auf Wunsch
+  (von sich aus aus): ein PUT mit einem Parameter vom Typcode `0x0005`
+  (uint16) und dem Wert 3, also `Handle + 01 + 05 00 + 03 00`, aus ihrem
+  Mitschnitt an ihrer Uhr. An der Testuhr ist kein solcher Zugriff
+  mitgeschnitten (13.2). **[Ref-belegt]**
 - Laut Handbuch bleibt ein Eintrag im Logbuch der Uhr grau, bis er
   synchronisiert ist. Ohne die Markierung bleiben unsere Abrufe für die Uhr
   also "nicht synchronisiert". **[ANNAHME]** rein kosmetisch.
@@ -1073,7 +1077,22 @@ fragt die App mit dem Zeitstempel des letzten Blocks weiter.
   erreicht, eine Liste über Anzahl und Offset. Füllbytes sind nicht
   bereinigt: In anderen Rahmen der App stehen dort Reste früherer Rahmen.
   **[ANNAHME]** Die Bedeutung von `14`/`24` und der Bytes danach ist nicht
-  geklärt; wir senden sie so, wie die App sie sendet.
+  sicher geklärt (nächster Punkt); wir senden sie so, wie die App sie sendet.
+- **Die Bytes zwischen Länge und Struktur sind Füllbytes** (Durchsicht aller
+  strukturierten Werte des Mitschnitts, 2026-12-28). Beobachtet: Nach `14`
+  (PUT) und nach `24` (Antwort) beginnt die Struktur immer bei Offset 14 des
+  Bodys, im PUT nach drei, in der Antwort nach zwei Bytes. Die App sendet
+  dieselben `34 00 00` auch im PUT auf `/Message/History/Replies` (Typcode
+  `0x4b05`, eine andere Struktur); in den Antworten der Uhr wechseln die zwei
+  Bytes bei derselben Ressource von Antwort zu Antwort (`00 00`, `03 00`,
+  `90 e4`, ...). Mit `24` ist die Länge auch jenseits von 127 ein einzelnes
+  Byte (bis `0xfe` gesehen). **[ANNAHME]** `14`/`24` ist eine Marke für die
+  Ausrichtung, die Bytes danach füllen bis zur Struktur auf und werden nicht
+  geputzt; die Länge zählt Füllbytes und Struktur. Die vier Bytes im PUT
+  hängen demnach nicht von der Länge der Struktur ab (für `TimeZoneInfo` hat
+  der Mitschnitt nur eine Länge). Weitere Marken kommen vor und sind nicht
+  untersucht: `16` (PUT auf `/Settings/Navigation/Route`), `20` und `25` in
+  Antworten; mit `25` passt die Länge nicht in ein Byte.
 
 ### 13.4 Uhrzeit und Zeitzone: `/Settings/General/TimeZoneInfo`
 

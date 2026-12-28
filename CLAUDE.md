@@ -481,7 +481,10 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   - Die 9 Baro wird dort unterstützt (docs/sbem-chunk-map.md); die README-Stelle
     "Suunto 9 Baro: not yet" ist veraltet. Chunk-IDs sind modellabhängig und
     kommen aus der Descriptor-Tabelle der Uhr.
-  - Geklont nach ref/harbour-suuntosync (Commit 7c9507b, nicht versioniert).
+  - Geklont nach ref/harbour-suuntosync (nicht versioniert). Der Klon steht
+    seit dem 2026-12-28 auf Commit e2e3250 (Release 1.7.1, mit unseren
+    Befunden aus dem Issue); die Notizen und die übernommenen Tabellen
+    beziehen sich auf Commit 7c9507b.
 - Verwandt: libdivecomputer PR #73 (Suunto Nautic/Ocean): HDLC-gerahmtes RPC
   über BLE, pfadadressierte GETs, /Logbook/Entries. Nützlich zum Abgleich.
 
