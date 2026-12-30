@@ -91,6 +91,9 @@ class ShareTrack(
     val speedProfile: ShareProfile?,
     /** Länge des gezeigten Stücks in m. */
     val meters: Double,
+    /** Zeit des ersten und des letzten gezeigten Fixes. */
+    val fromMs: Long = session.startMs,
+    val toMs: Long = session.endMs,
 ) {
     val box = WorldBox(x.min(), x.max(), y.min(), y.max())
 }
@@ -120,6 +123,7 @@ fun shareTrack(session: Session, privacyMeters: Double = 0.0, samples: Int = 240
         // Im Stand meldet die Uhr 0; über der Strecke hat ein Stand keine Breite.
         speedProfile = overDistance(session, Metric.SPEED, from, to, d0, d1, samples) { it > 0 },
         meters = d1 - d0,
+        fromMs = fixes.timeMs[index.first()], toMs = fixes.timeMs[index.last()],
     )
 }
 

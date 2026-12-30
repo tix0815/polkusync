@@ -397,6 +397,25 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   fehlen in der Tour. Eine Tour wird nicht gespeichert, sie entsteht jedes Mal
   aus der Auswahl. 134 Tests; im Emulator mit 2 und gut 30 Etappen angesehen,
   nicht am Handy.
+- Version 0.5.1 (2026-12-30, GitHub-Release `v0.5.1`, versionCode 7, 137
+  Tests): nur Karte als Bild (Rückmeldung eines Nutzers: Karte für einen
+  Vortrag, Tour einfarbig). Im
+  Teilen-Bild der Entwurf "Nur Karte" für ein Workout (`PictureDesign.PLAIN`)
+  und für eine Tour (`TRIP_PLAIN`): Karte bis an den Rand, ohne Titel, Zahlen
+  und Schriftzug; der Vermerk der Karte bleibt. Ausschnitt mit den Fingern
+  oder dem Regler (30 bis 300 %), Schalter für Start/Ziel, Kilometermarken
+  (über die Tour durchgezählt, nichts in der Privatzone), Tagesnummern und
+  Maßstab. Farbe der Spur wählbar (alle Reise-Entwürfe und "Nur Karte"):
+  bunt je Etappe oder eine Farbe. Auflösung per Regler für alle Entwürfe mit
+  Karte, längere Seite bis 4000 px (`MAX_LONG_SIDE`): Gezeichnet wird in den
+  alten Maßen und im Ganzen vergrößert, Linien und Schrift wachsen also mit,
+  die Kacheln kommen aus der feineren Stufe, höchstens 280 je Bild. Im
+  Emulator angesehen: ein Workout in 1920 × 1080 und 4000 × 2250 mit
+  Kilometermarken, eine Tour aus drei Etappen einfarbig. Die Release-Fassung
+  lief im Emulator: Update von 0.5 mit Bestand, ein Bild in 4000 × 2250.
+  **Nicht geprüft: das Schieben und Vergrößern mit den Fingern, andere
+  Formate als 16:9, die anderen Entwürfe in hoher Auflösung, das Handy**
+  (dort ist die Debug-Fassung 0.5.1 installiert).
 - Suunto-App auf dem Testhandy: Seit dem Mitschnitt ist die Uhr dort wieder
   eingerichtet. Android startet die Suunto-App als Begleit-App der Uhr nach
   `am force-stop` sofort neu, und sie verbindet sich von selbst. Vor jedem
@@ -437,7 +456,7 @@ Was die Suunto-App sonst kann: docs/feature-inventory.md.
   (beides außerhalb des Repositorys, am 2026-12-23 erzeugt). Den Schlüssel nie
   neu erzeugen oder überschreiben: ohne ihn lassen sich installierte Fassungen
   nicht mehr aktualisieren. Veröffentlicht als GitHub-Releases `v0.2`,
-  `v0.3`, `v0.4`, `v0.4.1` und `v0.5`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
+  `v0.3`, `v0.4`, `v0.4.1`, `v0.5` und `v0.5.1`, je mit `PolkuSync-<Version>.apk`. Auf dem Testhandy und im Emulator
   läuft weiter die Debug-Fassung (für `run-as`); beide Fassungen haben
   dieselbe Kennung und verschiedene Signaturen, lassen sich also nicht
   übereinander installieren.

@@ -34,6 +34,8 @@ import polkusync.core.boxOf
 import polkusync.core.farStages
 import polkusync.core.fitView
 import polkusync.core.haversine
+import polkusync.core.mercatorX
+import polkusync.core.mercatorY
 import polkusync.core.scaleBarMeters
 import polkusync.core.shareFigure
 import polkusync.core.shareLevels
@@ -50,7 +52,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * Das Teilen-Bild: neun Gestaltungen, gezeichnet in festen Bildpunkten. Was die App in der
+ * Das Teilen-Bild: elf Gestaltungen, gezeichnet in festen Bildpunkten. Was die App in der
  * Vorschau zeigt, ist genau das Bild, das sie teilt.
  */
 
@@ -65,10 +67,15 @@ enum class PictureDesign(
     NIGHT("Nacht", "Night", false, PictureFormat.R4_5),
     STORY("Story", "Story", false, PictureFormat.R9_16),
     STICKER("Sticker", "Sticker", false, null),
+    PLAIN("Nur Karte", "Map only", false, PictureFormat.R16_9, map = true),
     TRIP_MAP("Reisekarte", "Trip map", true, PictureFormat.R4_5, map = true),
     TRIP_DAYS("Tageskacheln", "Day tiles", true, PictureFormat.R4_5),
     TRIP_STORY("Reise-Story", "Trip story", true, PictureFormat.R9_16),
+    TRIP_PLAIN("Nur Karte", "Map only", true, PictureFormat.R16_9, map = true),
     ;
+
+    /** Nur Karte und Spur, ohne Titel und Zahlen: für Vorträge und eigene Dokumente. */
+    val plain: Boolean get() = this == PLAIN || this == TRIP_PLAIN
 
     /** Schrift steht auf einem Foto oder auf durchsichtigem Grund: Eine Tönung dahinter hilft. */
     val takesTint: Boolean get() = this == NIGHT || this == STORY || this == STICKER || this == TRIP_STORY
@@ -115,10 +122,28 @@ class PictureContent(
     /** Tönung hinter dem Datenblock: Farbe und Deckkraft (0 = keine). */
     val tintColor: Int,
     val tintAlpha: Float,
+    /** Eine Farbe für alle Spuren; null: je Etappe bzw. je Sportart eine. */
+    val trackColor: Int? = null,
+    /** Nur Karte: Start und Ziel je Spur, Kilometermarken, Nummern der Tage. */
+    val endMarks: Boolean = true,
+    val kmMarks: Boolean = false,
+    val dayMarks: Boolean = true,
+    /** Nur Karte: der Maßstab. */
+    val scaleBar: Boolean = true,
+    /** Längere Seite des Bildes in Bildpunkten; 0: die des Formats. Nur für Entwürfe mit Karte. */
+    val longSide: Int = 0,
 ) {
+    /** Maße, in denen gezeichnet wird; das Bild hat das [pixels]-Fache, Linien und Schrift wachsen also mit. */
     val width: Int get() = if (design.format == null) 1080 else format.width
     val height: Int get() = if (design.format == null) 540 else format.height
+    val pixels: Float get() = if (design.map && longSide > 0) longSide.coerceIn(max(width, height), MAX_LONG_SIDE).toFloat() / max(width, height) else 1f
 }
+
+/** Größer wird kein Bild (längere Seite). */
+const val MAX_LONG_SIDE = 4000
+
+/** Mehr Kacheln lädt ein Bild nicht; darüber nimmt es die gröbere Stufe. */
+private const val MAX_TILES = 280
 
 /** Ein gezeichnetes Bild und die Kacheln, die dabei fehlten. */
 class DrawnPicture(
@@ -208,8 +233,10 @@ private fun sportLine(session: Session): String =
 
 /** Zeichnet das Bild; [tile] liefert, was an Kacheln da ist. */
 fun drawPicture(content: PictureContent, tile: (TileKey) -> Bitmap?): DrawnPicture {
-    val bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
-    val painter = Painter(Canvas(bitmap), content, tile)
+    val bitmap = Bitmap.createBitmap((content.width * content.pixels).roundToInt(), (content.height * content.pixels).roundToInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.scale(content.pixels, content.pixels)
+    val painter = Painter(canvas, content, tile)
     when (content.design) {
         PictureDesign.MAP -> painter.map()
         PictureDesign.SPEED -> painter.speed()
@@ -220,6 +247,7 @@ fun drawPicture(content: PictureContent, tile: (TileKey) -> Bitmap?): DrawnPictu
         PictureDesign.TRIP_MAP -> painter.tripMap()
         PictureDesign.TRIP_DAYS -> painter.tripDays()
         PictureDesign.TRIP_STORY -> painter.tripStory()
+        PictureDesign.PLAIN, PictureDesign.TRIP_PLAIN -> painter.plain()
     }
     return DrawnPicture(bitmap, painter.needed, painter.missing, painter.photoArea)
 }
@@ -245,7 +273,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
     var photoArea: RectF? = null
     val w = content.width.toFloat()
     val h = content.height.toFloat()
-    val stages = content.stages
+    val stages = content.trackColor?.let { color -> content.stages.map { PictureStage(it.track, it.day, color, it.name) } } ?: content.stages
     val sessions = stages.map { it.track.session }
     val figures = ShareFigure.entries.filter { it in content.figures }.mapNotNull { figureText(it, sessions) }
     val hero = content.hero?.let { figureText(it, sessions) }
@@ -407,10 +435,20 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         canvas.drawRect(area, fill(0xFFE8ECE8.toInt()))
         val style = content.mapStyle
         if (style.url != null) {
-            val z = view.tileZoom(prefer, style.maxZoom)
+            // Im größeren Bild feinere Kacheln, sonst würde es nur größer und nicht schärfer.
+            var z = view.tileZoom(prefer / content.pixels, style.maxZoom)
+            fun list() = tilesIn(view, z, area.left.toDouble(), area.top.toDouble(), area.width().toDouble(), area.height().toDouble())
+            var list = list()
+            while (list.size > MAX_TILES && z > 0) {
+                z--
+                list = list()
+            }
             val size = view.scale / (1 shl z)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = look.filter }
-            for ((tx, ty) in tilesIn(view, z, area.left.toDouble(), area.top.toDouble(), area.width().toDouble(), area.height().toDouble())) {
+            // Kanten auf ganze Bildpunkte des fertigen Bildes.
+            val k = content.pixels
+            fun edge(v: Double) = (v * k).roundToInt() / k
+            for ((tx, ty) in list) {
                 val key = TileKey(style, z, tx, ty)
                 needed += key
                 val image = tile(key)
@@ -419,10 +457,10 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
                     continue
                 }
                 // Auf ganze Bildpunkte, damit zwischen den Kacheln keine Fugen stehen.
-                val l = (view.offsetX + tx * size).roundToInt().toFloat()
-                val t = (view.offsetY + ty * size).roundToInt().toFloat()
-                val r = (view.offsetX + (tx + 1) * size).roundToInt().toFloat()
-                val b = (view.offsetY + (ty + 1) * size).roundToInt().toFloat()
+                val l = edge(view.offsetX + tx * size)
+                val t = edge(view.offsetY + ty * size)
+                val r = edge(view.offsetX + (tx + 1) * size)
+                val b = edge(view.offsetY + (ty + 1) * size)
                 canvas.drawBitmap(image, null, RectF(l, t, r, b), paint)
             }
         }
@@ -430,7 +468,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
     }
 
     /** Maßstab links und der vorgeschriebene Vermerk rechts unten; ein Bild hat keine Links, deshalb steht die Adresse da. */
-    fun mapNotes(view: PictureView, centerY: Double, bottom: Float) {
+    fun mapNotes(view: PictureView, centerY: Double, bottom: Float, bar: Boolean = true) {
         var noteWidth = 0f
         if (content.mapStyle.url != null) {
             val note = content.mapStyle.attribution + " · openstreetmap.org/copyright"
@@ -438,6 +476,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             rect(w - 20 - noteWidth - 20, bottom - 42, noteWidth + 20, 32f, WHITE, 0.82f, 6f)
             text(note, w - 30 - noteWidth, bottom - 20, 18f, 0xFF333333.toInt(), room = noteWidth + 1)
         }
+        if (!bar) return
         val mpp = view.metersPerPixel(centerY)
         val meters = scaleBarMeters(mpp, 240.0)
         val length = (meters / mpp).toFloat()
@@ -505,7 +544,7 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
         val rows = rows(figures.size, 4, 5)
         val profile = track.altitudeProfile
         val mapHeight = h - 450 - rows * 100 + if (profile == null) 170 else 0
-        val color = sportColor(session.sport.group)
+        val color = content.trackColor ?: sportColor(session.sport.group)
         canvas.drawColor(WHITE)
         val view = area(60f, 60f, w - 120, mapHeight - 145)
         tiles(view, RectF(0f, 0f, w, mapHeight), Look.MUTED, 1.15)
@@ -526,6 +565,51 @@ private class Painter(val canvas: Canvas, val content: PictureContent, val tile:
             text(tr("Höhe ", "Altitude ") + altitudeRange(track), 60f, h - 38, 22f, INK3, 500)
         }
         mark(INK3)
+    }
+
+    /** Nur die Karte mit der Spur oder den Spuren, bis an den Rand; ohne Titel, Zahlen und Schriftzug. */
+    fun plain() {
+        canvas.drawColor(WHITE)
+        val box = boxOf(stages.map { it.track.box })
+        val view = fit(box, placed(70f, 70f, w - 140, h - 140))
+        tiles(view, RectF(0f, 0f, w, h), Look.MUTED, 1.15)
+        val single = stages.size == 1
+        val colors = stages.map { if (single) content.trackColor ?: sportColor(it.track.session.sport.group) else it.color }
+        val paths = stages.map { trackPath(it.track, view) }
+        for (p in paths) canvas.drawPath(p, line(WHITE, 15f, 0.95f))
+        for ((i, p) in paths.withIndex()) canvas.drawPath(p, line(colors[i], 8f))
+        if (content.kmMarks) kilometers(view, colors)
+        if (content.endMarks) for ((i, stage) in stages.withIndex()) ends(stage.track, view, colors[i])
+        if (content.dayMarks && !single) {
+            val spots = badgeSpots(stages.map { it.track }.map { t -> FloatArray(t.x.size * 2) { if (it % 2 == 0) view.x(t.x[it / 2]) else view.y(t.y[it / 2]) } })
+            for ((i, stage) in stages.withIndex()) badge(spots[i].first, spots[i].second, "${stage.day}", colors[i], 21f)
+        }
+        mapNotes(view, box.centerY, h, content.scaleBar)
+    }
+
+    /** Marken bei vollen Kilometern, über alle Etappen durchgezählt; höchstens etwa 40. Nichts in der Privatzone. */
+    fun kilometers(view: PictureView, colors: List<Int>) {
+        fun length(session: Session) = session.stats[Stat.DISTANCE] ?: session.distance?.values?.lastOrNull() ?: session.fixes.along.lastOrNull() ?: 0.0
+        val total = stages.sumOf { length(it.track.session) }
+        val step = listOf(1, 2, 5, 10, 20, 50, 100).firstOrNull { total / 1000 / it <= 40 } ?: 200
+        var before = 0.0
+        var km = step
+        for ((i, stage) in stages.withIndex()) {
+            val session = stage.track.session
+            val end = before + length(session)
+            while (km * 1000.0 <= end) {
+                val time = session.timeAtDistance(km * 1000.0 - before)
+                val position = time?.takeIf { it in stage.track.fromMs..stage.track.toMs }?.let { session.positionAt(it) }
+                if (position != null) {
+                    val x = view.x(mercatorX(position.second))
+                    val y = view.y(mercatorY(position.first))
+                    dot(x, y, 15f, WHITE, colors[i], 3f)
+                    text("$km", x, y + 6, 16f, INK, 700, Paint.Align.CENTER, room = 24f, smallest = 0.5f)
+                }
+                km += step
+            }
+            before = end
+        }
     }
 
     fun speed() {

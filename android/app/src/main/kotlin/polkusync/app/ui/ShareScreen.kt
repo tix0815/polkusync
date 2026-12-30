@@ -133,6 +133,16 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
     var place by remember(photoUri) { mutableStateOf(PhotoPlace()) }
     var trackPlace by remember(designName) { mutableStateOf(TrackPlace()) }
     var moveTrack by rememberSaveable { mutableStateOf(false) }
+    var trackColor by rememberSaveable { mutableStateOf<Int?>(null) }
+    var endMarks by rememberSaveable { mutableStateOf(true) }
+    var kmMarks by rememberSaveable { mutableStateOf(false) }
+    var dayMarks by rememberSaveable { mutableStateOf(true) }
+    var scaleBar by rememberSaveable { mutableStateOf(true) }
+    // Längere Seite in Bildpunkten; 0: die des Formats.
+    var longSide by rememberSaveable { mutableIntStateOf(0) }
+    // Nur Karte: Der Ausschnitt lässt sich auch vergrößern und weiter verschieben.
+    val maxTrack = if (design.plain) 3f else 1f
+    val maxShift = if (design.plain) 1.5f else 0.4f
     val names by app.names.names.collectAsState()
     val available = remember(sessions) { ShareFigure.entries.filter { shareFigure(it, sessions) != null } }
     val hero = ShareFigure.valueOf(heroName).takeIf { it in available } ?: available.firstOrNull()
@@ -170,8 +180,9 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
     val list = stages
     fun content() = PictureContent(
         design, format, list.orEmpty(), title.trim(), figures, hero, style, lightInk, mark, photo?.getOrNull(), place, trackPlace, tint.first, tint.second / 100f,
+        trackColor.takeIf { design.trip || design.plain }, endMarks, kmMarks, dayMarks, scaleBar, longSide,
     )
-    LaunchedEffect(list, design, format, title, figures, hero, style, lightInk, mark, photo, place, trackPlace, tint, retry) {
+    LaunchedEffect(list, design, format, title, figures, hero, style, lightInk, mark, photo, place, trackPlace, tint, trackColor, endMarks, kmMarks, dayMarks, scaleBar, longSide, retry) {
         if (list.isNullOrEmpty()) {
             drawn = null
             return@LaunchedEffect
@@ -238,17 +249,17 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                         Text(tr("Mit dieser Privatzone bleibt von der Spur nichts übrig.", "With this privacy zone nothing of the track is left."), color = MaterialTheme.colorScheme.error)
                     } else if (picture != null) {
                         val area = picture.photoArea
-                        val movesTrack = design.takesPhoto && moveTrack
+                        val movesTrack = design.plain || design.takesPhoto && moveTrack
                         val movable = area != null || movesTrack
                         Box(
                             Modifier.heightIn(max = 400.dp).aspectRatio(picture.bitmap.width.toFloat() / picture.bitmap.height).clip(RoundedCornerShape(10.dp))
-                                .pointerInput(movable, movesTrack, photoUri, drawnDesign) {
+                                .pointerInput(movable, movesTrack, photoUri, drawnDesign, maxTrack) {
                                     if (!movable) return@pointerInput
                                     detectTransformGestures { _, pan, zoom, _ ->
                                         if (movesTrack) {
                                             trackPlace = TrackPlace(
-                                                (trackPlace.size * zoom).coerceIn(MIN_TRACK, 1f),
-                                                (trackPlace.x + pan.x / size.width).coerceIn(-0.4f, 0.4f), (trackPlace.y + pan.y / size.height).coerceIn(-0.4f, 0.4f),
+                                                (trackPlace.size * zoom).coerceIn(MIN_TRACK, maxTrack),
+                                                (trackPlace.x + pan.x / size.width).coerceIn(-maxShift, maxShift), (trackPlace.y + pan.y / size.height).coerceIn(-maxShift, maxShift),
                                             )
                                             return@detectTransformGestures
                                         }
@@ -283,6 +294,18 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                     OptionLabel(tr("Format", "Format"))
                     Choice(PictureFormat.entries.map { it to it.label }, format) { formatName = it.name }
                 }
+                if (design.map) {
+                    val base = max(format.width, format.height)
+                    // Gezeichnet wird erst beim Loslassen: Ein großes Bild braucht dafür spürbar Zeit.
+                    var sliding by remember(format) { mutableFloatStateOf(longSide.coerceIn(base, MAX_LONG_SIDE).toFloat()) }
+                    val factor = sliding / base
+                    OptionLabel(tr("Auflösung", "Resolution") + " · ${(format.width * factor).roundToInt()} × ${(format.height * factor).roundToInt()}")
+                    Slider(
+                        sliding, { sliding = (it / 20).roundToInt() * 20f }, valueRange = base.toFloat()..MAX_LONG_SIDE.toFloat(),
+                        onValueChangeFinished = { longSide = if (sliding <= base) 0 else sliding.roundToInt() },
+                    )
+                    OptionNote(tr("Linien und Schrift wachsen mit; ein großes Bild lädt mehr und feinere Kartenkacheln, das dauert länger.", "Lines and lettering grow with it; a large picture loads more and finer map tiles, which takes longer."))
+                }
 
                 if (design.takesPhoto) {
                     OptionLabel(tr("Hintergrundfoto", "Background photo"))
@@ -305,13 +328,25 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                 }
                 if (design != PictureDesign.TRIP_DAYS) {
                     OptionLabel(tr("Größe der Spur", "Track size") + " · ${(trackPlace.size * 100).roundToInt()} %")
-                    Slider(trackPlace.size, { trackPlace = trackPlace.copy(size = it) }, valueRange = MIN_TRACK..1f)
+                    Slider(trackPlace.size, { trackPlace = trackPlace.copy(size = it) }, valueRange = MIN_TRACK..maxTrack)
+                    if (design.plain) {
+                        OptionNote(tr("Ausschnitt wählen: in der Vorschau mit einem Finger schieben, mit zweien vergrößern.", "Choose the section: in the preview, drag with one finger, pinch with two."))
+                        if (trackPlace != TrackPlace()) TextButton(onClick = { trackPlace = TrackPlace() }) { Text(tr("Ausschnitt zurücksetzen", "Reset section")) }
+                    }
                     if (design.takesPhoto) {
                         OptionNote(tr("Mit den Fingern in der Vorschau bewegen:", "Move with your fingers in the preview:"))
                         val other = if (photo?.isSuccess == true) tr("Foto", "Photo") else tr("Nichts", "Nothing")
                         Choice(listOf(false to other, true to tr("Spur", "Track")), moveTrack) { moveTrack = it }
                         if (trackPlace != TrackPlace()) TextButton(onClick = { trackPlace = TrackPlace() }) { Text(tr("Spur zurücksetzen", "Reset track")) }
                     }
+                }
+                if (design.trip || design.plain) TrackColorChoice(trackColor, sessions.size > 1) { trackColor = it }
+                if (design.plain) {
+                    OptionLabel(tr("Marken", "Markers"))
+                    Toggle(tr("Start und Ziel", "Start and finish"), null, endMarks) { endMarks = it }
+                    Toggle(tr("Kilometermarken", "Kilometre markers"), null, kmMarks) { kmMarks = it }
+                    if (sessions.size > 1) Toggle(tr("Nummern der Tage", "Day numbers"), null, dayMarks) { dayMarks = it }
+                    Toggle(tr("Maßstab", "Scale bar"), null, scaleBar) { scaleBar = it }
                 }
                 if (design == PictureDesign.STICKER) {
                     OptionLabel(tr("Schrift", "Ink"))
@@ -323,13 +358,13 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                     TintChoice(tint.first, tint.second) { color, percent -> app.settings.setShareTint(color, percent) }
                 }
 
-                OutlinedTextField(
+                if (!design.plain) OutlinedTextField(
                     value = title, onValueChange = { title = it.take(60) }, singleLine = true,
                     label = { Text(tr("Titel", "Title")) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
 
-                OptionLabel(tr("Zahlen", "Figures"))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!design.plain) OptionLabel(tr("Zahlen", "Figures"))
+                if (!design.plain) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (figure in ShareFigure.entries) {
                         val there = figure in available
                         FilterChip(
@@ -339,7 +374,7 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                         )
                     }
                 }
-                if (figures != ShareFigure.DEFAULT) {
+                if (!design.plain && figures != ShareFigure.DEFAULT) {
                     TextButton(onClick = { app.settings.setShareFigures(ShareFigure.DEFAULT) }) { Text(tr("Vorauswahl wiederherstellen", "Restore preselection")) }
                 }
                 if (design.hasHero && hero != null) {
@@ -355,7 +390,8 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
                 OptionLabel(tr("Privatzone", "Privacy zone"))
                 Choice(listOf(0 to tr("Aus", "Off"), 100 to "100 m", 250 to "250 m", 500 to "500 m", 1000 to "1 km"), privacy) { app.settings.setSharePrivacy(it) }
                 OptionNote(tr("Lässt die Spur um Start und Ziel weg. Die Zahlen bleiben die der ganzen Aufzeichnung.", "Leaves out the track around start and finish. The figures remain those of the whole recording."))
-                Toggle(tr("Symbol und Schriftzug ${App.name}", "${App.name} icon and lettering"), null, mark) { app.settings.setShareMark(it) }
+                if (design.plain) OptionNote(tr("Der Vermerk zur Karte unten rechts muss auf dem Bild bleiben; das verlangen die Kartenanbieter.", "The map credit at the bottom right has to stay on the picture; the map providers require it."))
+                else Toggle(tr("Symbol und Schriftzug ${App.name}", "${App.name} icon and lettering"), null, mark) { app.settings.setShareMark(it) }
                 Spacer(Modifier.height(12.dp))
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).navigationBarsPadding()) {
@@ -386,6 +422,32 @@ fun ShareScreen(sessions: List<Session>, suggestedTitle: String, trip: Boolean =
         }
     }
 }
+
+/** Farbe der Spur: wie in der App (je Etappe bzw. je Sportart) oder eine für alles. */
+@Composable
+private fun TrackColorChoice(color: Int?, stages: Boolean, onChange: (Int?) -> Unit) {
+    OptionLabel(tr("Farbe der Spur", "Track colour"))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        @Composable
+        fun swatch(fill: Modifier, on: Boolean, label: String, onClick: () -> Unit) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).then(fill)
+                    .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .semantics { contentDescription = label; selected = on }.clickable(onClick = onClick),
+            )
+        }
+        val own = if (stages) tr("Je Etappe eine Farbe", "One colour per stage") else tr("Farbe der Sportart", "Colour of the sport")
+        swatch(Modifier.background(Brush.sweepGradient(STAGE_COLORS + STAGE_COLORS.first())), color == null, own) { onChange(null) }
+        for ((i, option) in TRACK_COLORS.withIndex()) {
+            swatch(Modifier.background(Color(option)), option == color, tr("Farbe ${i + 1}", "Colour ${i + 1}")) { onChange(option) }
+        }
+    }
+    OptionNote(if (color != null) tr("Eine Farbe für alles.", "One colour for everything.") else own(stages))
+}
+
+private fun own(stages: Boolean) = if (stages) tr("Bunt: je Etappe eine Farbe.", "Multicoloured: one colour per stage.") else tr("Die Farbe der Sportart.", "The colour of the sport.")
+
+private val TRACK_COLORS = listOf(0xFFE5332A, 0xFF257DE0, 0xFFF47230, 0xFF008A17, 0xFF6A4CE2, 0xFFD6249F, 0xFF171D1B).map { it.toInt() }
 
 /** Fertige Farben für die Tönung; daneben gibt es eine eigene. */
 private val TINTS = listOf(0xFF000000, 0xFFFFFFFF, 0xFF1F2A33, 0xFF0F4C3A, 0xFF174A7C, 0xFF5B2A6E, 0xFF8C1D2F, 0xFFB4561B, 0xFFF9A800, 0xFFF5F0E6).map { it.toInt() }

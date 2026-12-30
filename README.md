@@ -88,6 +88,10 @@ owner and is used here only to say which watch this works with.
   9:16 to 16:9, your own photo as background (HEIC works) with a free crop,
   adjustable track size, optional tint behind the text. Title, up to ten
   figures, base map and a privacy zone are selectable.
+- Map only: the map with the track or a whole tour and nothing else, for a
+  talk or a document. Free section, resolution up to 4000 pixels on the longer
+  side, optional markers (start and finish, kilometres, days, scale bar), and
+  one colour for all stages instead of one per stage.
 - Coordinates in decimal degrees, degrees-minutes, degrees-minutes-seconds
   and UTM.
 - German and English. The app follows the device language and can be switched
@@ -119,7 +123,9 @@ The app goes online for four things only, all optional:
 
 ### Status
 
-Version 0.5. New are the backup and the tour view. The backup into a folder has
+Version 0.5.1. New since 0.5 is the plain map as a picture, in up to 4000
+pixels, so far only checked in the emulator. New in 0.5 were the backup and
+the tour view. The backup into a folder has
 run on a phone; the one over SFTP only in the emulator against a test server,
 not yet against a real NAS. Fetching is tested against a Suunto 9 Baro on a Pixel 10 Pro
 (Android 17), including in the background with the screen locked; the files
